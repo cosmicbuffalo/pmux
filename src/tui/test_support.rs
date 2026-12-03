@@ -23,6 +23,7 @@ pub(super) fn test_process(
             startup: None,
             auto: None,
             spawned_by: None,
+            queue: None,
         },
         outer_location: None,
         outer_locations: Vec::new(),

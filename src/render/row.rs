@@ -925,6 +925,7 @@ mod tests {
                 startup: None,
                 auto: None,
                 spawned_by: None,
+                queue: None,
             },
             outer_location: None,
             outer_locations: Vec::new(),

@@ -493,6 +493,12 @@ enum Commands {
         /// How many buckets each emitted activity series is resampled to.
         #[arg(long, default_value_t = 48)]
         buckets: usize,
+        /// Register this host JSONL transcript as the process activity source.
+        #[arg(long, requires = "agent")]
+        source: Option<std::path::PathBuf>,
+        /// Format of --source; no agent identity or resume command is changed.
+        #[arg(long, requires = "source", value_parser = ["pi", "claude", "codex", "cortex"])]
+        agent: Option<String>,
     },
 
     /// Wait for a process to exit or for an explicit agent state.
@@ -1929,8 +1935,18 @@ pub fn run() -> Result<()> {
             target,
             json,
             buckets,
+            source,
+            agent,
         }) => {
             let process = crate::inspect(&target)?;
+            if let (Some(source), Some(agent)) = (source, agent) {
+                crate::state::write_session_activity_source(
+                    &process.name,
+                    &agent,
+                    &source,
+                    process.created_at,
+                )?;
+            }
             let report = ActivityReport::load(&process.name, buckets);
             if json {
                 print_json(&report)
@@ -2787,6 +2803,7 @@ mod tests {
             startup: None,
             auto: None,
             spawned_by: None,
+            queue: None,
         }
     }
 
@@ -2994,6 +3011,7 @@ mod tests {
             target,
             json,
             buckets,
+            ..
         }) = cli.command
         else {
             panic!("expected activity command");
@@ -3229,6 +3247,38 @@ mod tests {
         assert!(
             !text.contains("{binary}"),
             "template variable should be replaced"
+        );
+    }
+    #[test]
+    fn activity_source_requires_format_and_rejects_unknown_agents() {
+        assert!(
+            Cli::try_parse_from(["pmux", "activity", "pi-job", "--source", "/tmp/pi.jsonl"])
+                .is_err()
+        );
+        assert!(
+            Cli::try_parse_from([
+                "pmux",
+                "activity",
+                "pi-job",
+                "--source",
+                "/tmp/pi.jsonl",
+                "--agent",
+                "unknown"
+            ])
+            .is_err()
+        );
+        assert!(
+            Cli::try_parse_from([
+                "pmux",
+                "activity",
+                "pi-job",
+                "--source",
+                "/tmp/pi.jsonl",
+                "--agent",
+                "pi",
+                "--json"
+            ])
+            .is_ok()
         );
     }
 }

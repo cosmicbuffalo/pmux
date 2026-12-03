@@ -185,6 +185,22 @@ pub(crate) fn codex_home() -> Result<PathBuf> {
     Ok(PathBuf::from(home).join(".codex"))
 }
 
+/// Pi session storage, including its native per-agent-directory override.
+fn pi_sessions_dir() -> Result<PathBuf> {
+    if let Some(path) = env::var("PI_CODING_AGENT_SESSION_DIR")
+        .ok()
+        .filter(|p| !p.is_empty())
+    {
+        return Ok(PathBuf::from(path));
+    }
+    let agent = env::var("PI_CODING_AGENT_DIR")
+        .ok()
+        .filter(|p| !p.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(env::var("HOME").unwrap_or_default()).join(".pi/agent"));
+    Ok(agent.join("sessions"))
+}
+
 /// Cortex Code's state directory (`~/.snowflake/cortex`).
 pub(crate) fn cortex_home() -> Result<PathBuf> {
     let home = env::var("HOME").context("HOME is not set")?;
@@ -197,6 +213,7 @@ pub(crate) fn cortex_home() -> Result<PathBuf> {
 /// so each project dir is probed rather than reconstructing the mangle) and an
 /// embedded segment for Codex (`sessions/YYYY/MM/DD/rollout-*-<id>.jsonl`).
 /// Cortex keeps one message per line in `conversations/<id>.history.jsonl`.
+/// Pi stores timestamp/UUID-named JSONL files under its sessions directory.
 /// Other agents' transcripts are not read.
 pub(crate) fn locate_transcript(agent: &str, session_id: &str) -> Option<PathBuf> {
     match Agent::from_name(agent)? {
@@ -211,6 +228,12 @@ pub(crate) fn locate_transcript(agent: &str, session_id: &str) -> Option<PathBuf
                 .find(|candidate| candidate.is_file())
         }
         Agent::Codex => find_file_containing(&codex_home().ok()?.join("sessions"), session_id, 4),
+        Agent::Pi => {
+            if !valid_session_id(session_id) {
+                return None;
+            }
+            find_file_containing(&pi_sessions_dir().ok()?, session_id, 4)
+        }
         Agent::Cortex => {
             if !valid_session_id(session_id) {
                 return None;
@@ -628,5 +651,15 @@ other = 1
             apply_launch_rewrites(&mut parts);
             assert_eq!(parts, argv(command));
         }
+    }
+    #[test]
+    fn pi_transcripts_use_native_session_directory_override() {
+        let mut env = crate::EnvGuard::new();
+        let temp = tempfile::tempdir().unwrap();
+        env.set("PI_CODING_AGENT_SESSION_DIR", temp.path());
+        let path = temp.path().join("2026-11-13T18-00-00_thread-pi.jsonl");
+        fs::write(&path, "{}\n").unwrap();
+        assert_eq!(locate_transcript("pi", "thread-pi"), Some(path));
+        assert_eq!(locate_transcript("pi", "../escape"), None);
     }
 }

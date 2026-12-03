@@ -27,6 +27,27 @@
   using it; switching moves the block out of the old rc file, and the
   uninstaller removes it from the configured one.
 
+### AI agents
+
+- The sidebar drawer and `pmux activity` show Pi's prompts, tool calls,
+  tokens and lines changed, read from Pi's own transcripts.
+- `pmux activity NAME --source FILE --agent KIND` registers a transcript for
+  an agent whose own pmux cannot find, such as one running in a sandbox.
+- Codex conversations that begin with an image stay in `pmux history` and
+  the Resumable group.
+- A sidebar row keeps its conversation title when a history refresh comes
+  back without it, and a row still missing its title keeps looking for it
+  while the window is hidden.
+
+### Automation
+
+- Processes in `ls --json`, `inspect` and `events` have a `queue` object
+  while messages wait in their queue: how many, the first batch's status,
+  and when it is due.
+- Tools that integrate with pmux's server can install tmux config in
+  `~/.config/pmux/tmux.d/*.conf`, which pmux loads after `tmux.conf` on
+  every start and reload.
+
 ## 0.1.0 — 2026-11-12
 
 First public release.

@@ -147,7 +147,7 @@ process its own ancestor.
 | `inspect` (`i`) | Show command, directory, attachment, and optional agent details for one live process. | `pmux inspect newest` |
 | `capture` | Read the current terminal screen, optionally including scrollback. | `pmux capture worker --lines 80` |
 | `reply` | Read the last assistant text from a Claude Code, Codex or Cortex Code transcript. | `pmux reply worker --json` |
-| `activity` | Summarize transcript activity for a supported Claude Code, Codex or Cortex Code process. | `pmux activity api` |
+| `activity` | Summarize transcript activity for a supported Claude Code, Codex, Cortex Code or Pi process. | `pmux activity api` |
 | `history` | Search past Claude Code, Codex and Cortex Code sessions. Filter with options such as `--here`, `--agent`, and `--limit`. | `pmux history --here --limit 10` |
 | `resume` | Start a new pmux process that resumes a session returned by `history`; an unambiguous ID prefix is enough. | `pmux resume 019a2b` |
 

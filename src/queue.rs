@@ -196,6 +196,29 @@ pub fn target(selector: &str) -> Result<Target> {
         pid,
     })
 }
+/// The batches still to send, for the process list: read without the store
+/// lock, which the worker can hold while it types (saves replace the file
+/// whole, so a read never sees half a write).
+pub(crate) fn pending_batches() -> Vec<Batch> {
+    read_store()
+        .map(|store| {
+            store
+                .batches
+                .into_iter()
+                .filter(|b| {
+                    b.status.editable() || matches!(b.status, Status::Sending | Status::Uncertain)
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+impl Target {
+    /// The pane's queue identity and pid when the batch was made, which a
+    /// live pane must still match (a pane id alone can be reused).
+    pub(crate) fn identity(&self) -> (&str, &str) {
+        (&self.token, &self.pid)
+    }
+}
 fn same_target(a: &Target, b: &Target) -> bool {
     a.pane == b.pane && a.token == b.token && a.pid == b.pid
 }

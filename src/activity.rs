@@ -11,7 +11,7 @@
 //! (see the sidebar's fetch path); it never touches tmux or the render loop.
 
 use crate::agents::{Agent, locate_transcript};
-use crate::state::read_session_agent_identity;
+use crate::state::{read_session_activity_source, read_session_agent_identity};
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::{BufRead, BufReader, Seek, SeekFrom};
@@ -139,6 +139,12 @@ pub enum DrawerState {
 /// and the sidebar asks again every few seconds, so parses are cached per file
 /// and continue from where the last one stopped (see [`parse_transcript_cached`]).
 pub fn load_activity(process_name: &str) -> DrawerState {
+    if let Ok(Some(source)) = read_session_activity_source(process_name) {
+        return match parse_transcript_cached(&source.path, &source.agent) {
+            Some(data) => DrawerState::Ready(Box::new(data)),
+            None => DrawerState::Unavailable,
+        };
+    }
     let Ok(Some(identity)) = read_session_agent_identity(process_name) else {
         return DrawerState::Unavailable;
     };
@@ -162,13 +168,13 @@ pub fn load_transcript_activity(path: &Path, agent: &str) -> DrawerState {
 /// The agents whose transcripts can be parsed.
 fn transcript_kind(agent: &str) -> Option<Agent> {
     match Agent::from_name(agent) {
-        Some(kind @ (Agent::Claude | Agent::Codex | Agent::Cortex)) => Some(kind),
+        Some(kind @ (Agent::Claude | Agent::Codex | Agent::Cortex | Agent::Pi)) => Some(kind),
         _ => None,
     }
 }
 
 /// Parse a transcript into [`ActivityData`]. `None` if the file cannot be
-/// opened or `agent` has no transcript parser (Claude, Codex and Cortex do); a
+/// opened or `agent` has no transcript parser (Claude, Codex, Cortex and Pi do); a
 /// readable-but-empty file yields empty (but non-`None`) data.
 #[cfg(test)]
 pub fn parse_transcript(path: &Path, agent: &str) -> Option<ActivityData> {
@@ -337,6 +343,7 @@ fn ingest_lines(reader: &mut impl BufRead, kind: Agent, data: &mut ActivityData)
                 match kind {
                     Agent::Claude => ingest_claude_line(data, &value),
                     Agent::Cortex => ingest_cortex_line(data, &value),
+                    Agent::Pi => ingest_pi_line(data, &value),
                     _ => ingest_codex_line(data, &value),
                 }
                 consumed += read;
@@ -415,6 +422,78 @@ fn ingest_cortex_line(data: &mut ActivityData, v: &serde_json::Value) {
         event.0 = t.unwrap_or(0);
     }
     note_time(data, t);
+}
+
+/// Pi v3 JSONL records wrap messages and use camel-case usage/tool fields.
+/// Counts provider usage once per assistant message; headers, tool results,
+/// compactions and custom entries are not prompts or extra usage events.
+fn ingest_pi_line(data: &mut ActivityData, v: &serde_json::Value) {
+    if v["type"] != "message" {
+        return;
+    }
+    let Some(message) = v.get("message") else {
+        return;
+    };
+    let role = message.get("role").and_then(|r| r.as_str());
+    if !matches!(role, Some("user" | "assistant" | "toolResult")) {
+        return;
+    }
+    let t = v
+        .get("timestamp")
+        .and_then(|t| t.as_str())
+        .and_then(iso_to_epoch)
+        .or_else(|| {
+            message
+                .get("timestamp")
+                .and_then(|t| t.as_i64())
+                .map(|t| t / 1000)
+        });
+    note_time(data, t);
+    if role == Some("user") {
+        if let Some(prompt) = prompt_text(message.get("content")) {
+            data.prompts = data.prompts.saturating_add(1);
+            note_prompt(data, prompt);
+        }
+        return;
+    }
+    if role != Some("assistant") {
+        return;
+    }
+    if let Some(usage) = message.get("usage") {
+        let input = ["input", "cacheRead", "cacheWrite"]
+            .into_iter()
+            .filter_map(|key| usage.get(key).and_then(|n| n.as_u64()))
+            .fold(0u64, u64::saturating_add);
+        data.total_in = data.total_in.saturating_add(input);
+        let out = usage.get("output").and_then(|n| n.as_u64()).unwrap_or(0);
+        if out > 0 {
+            data.total_out = data.total_out.saturating_add(out);
+            data.out_tokens.push((t.unwrap_or(0), out as f64));
+        }
+    }
+    if let Some(blocks) = message.get("content").and_then(|v| v.as_array()) {
+        for block in blocks {
+            if block["type"] != "toolCall" {
+                continue;
+            }
+            data.tools = data.tools.saturating_add(1);
+            let args = block.get("arguments");
+            let (add, del) = match block["name"].as_str() {
+                Some("edit") => {
+                    let input = serde_json::json!({"old_string":args.and_then(|a|a.get("oldText")),
+                                                  "new_string":args.and_then(|a|a.get("newText"))});
+                    claude_tool_churn("Edit", Some(&input))
+                }
+                Some("write") => claude_tool_churn("Write", args),
+                _ => (0, 0),
+            };
+            if add + del > 0 {
+                data.added = data.added.saturating_add(add);
+                data.deleted = data.deleted.saturating_add(del);
+                data.churn.push((t.unwrap_or(0), (add + del) as f64));
+            }
+        }
+    }
 }
 
 fn ingest_claude_line(data: &mut ActivityData, v: &serde_json::Value) {
@@ -627,16 +706,22 @@ fn note_prompt(data: &mut ActivityData, prompt: String) {
 }
 
 pub(crate) fn codex_message_text(payload: &serde_json::Value) -> Option<String> {
-    let content = payload.get("content")?;
-    let text = match content {
-        serde_json::Value::String(s) => s.clone(),
-        serde_json::Value::Array(blocks) => blocks
-            .iter()
-            .find_map(|b| b.get("text").and_then(|t| t.as_str()))
-            .map(str::to_string)?,
-        _ => return None,
-    };
-    clean_summary(text)
+    match payload.get("content")? {
+        serde_json::Value::String(text) => clean_summary(text.clone()),
+        serde_json::Value::Array(blocks) => {
+            // Attachments and injected context can precede the user's prose.
+            // Inspect each text block, not just the first one: rejecting an
+            // image wrapper must not reject the actual request after it.
+            let text = blocks
+                .iter()
+                .filter_map(|block| block.get("text").and_then(|text| text.as_str()))
+                .filter_map(|text| clean_summary(text.to_string()))
+                .collect::<Vec<_>>()
+                .join(" ");
+            (!text.is_empty()).then_some(text)
+        }
+        _ => None,
+    }
 }
 
 /// Collapse whitespace and reject blank or injected system/tool blocks (the
@@ -1277,5 +1362,84 @@ mod tests {
         assert_eq!((data.added, data.deleted), (2, 1));
         assert_eq!(data.churn, vec![(1793383201, 3.0)]);
         assert_eq!(data.total_out, 0); // Cortex messages do not expose token usage.
+    }
+    #[test]
+    fn pi_activity_counts_usage_tools_and_prompts_without_tool_echoes() {
+        let mut data = ActivityData::default();
+        ingest_pi_line(
+            &mut data,
+            &serde_json::json!({"type":"message","timestamp":"2026-11-13T18:00:00Z",
+            "message":{"role":"user","content":[{"type":"text","text":"Review the next packet"}]}}),
+        );
+        ingest_pi_line(
+            &mut data,
+            &serde_json::json!({"type":"message","timestamp":"2026-11-13T18:00:01Z",
+            "message":{"role":"assistant","usage":{"input":100,"output":25,"cacheRead":40,"cacheWrite":10},
+            "content":[{"type":"toolCall","name":"read","arguments":{"path":"a"}},
+                       {"type":"toolCall","name":"edit","arguments":{"oldText":"old","newText":"new\nline"}}]}}),
+        );
+        ingest_pi_line(
+            &mut data,
+            &serde_json::json!({"type":"message","message":{"role":"toolResult","content":[{"type":"text","text":"echo"}]}}),
+        );
+        ingest_pi_line(
+            &mut data,
+            &serde_json::json!({"type":"compaction","usage":{"input":999,"output":999},"summary":"not a prompt"}),
+        );
+        assert_eq!(data.prompts, 1);
+        assert_eq!(data.tools, 2);
+        assert_eq!((data.total_in, data.total_out), (150, 25));
+        assert_eq!((data.added, data.deleted), (2, 1));
+        assert_eq!(data.out_tokens.len(), 1);
+        assert_eq!(data.summary.as_deref(), Some("Review the next packet"));
+    }
+
+    #[test]
+    fn pi_readonly_usage_has_zero_churn_and_epoch_fallback() {
+        let mut data = ActivityData::default();
+        ingest_pi_line(
+            &mut data,
+            &serde_json::json!({"type":"message","message":{"role":"assistant","timestamp":1794592801000_i64,
+            "usage":{"input":23456,"output":542},"content":[{"type":"toolCall","name":"grep","arguments":{}}]}}),
+        );
+        assert_eq!(data.first, Some(1794592801));
+        assert_eq!(data.tools, 1);
+        assert_eq!((data.total_in, data.total_out), (23456, 542));
+        assert_eq!((data.added, data.deleted), (0, 0));
+    }
+
+    #[test]
+    fn pi_cached_activity_picks_up_appends_without_recounting() {
+        let file = tempfile::NamedTempFile::new().unwrap();
+        let first = serde_json::json!({"type":"message","timestamp":"2026-11-13T18:00:00Z","message":{"role":"assistant","usage":{"input":5,"output":3},"content":[]}});
+        std::fs::write(file.path(), format!("{first}\n")).unwrap();
+        assert_eq!(
+            parse_transcript_cached(file.path(), "pi")
+                .unwrap()
+                .total_out,
+            3
+        );
+        assert_eq!(
+            parse_transcript_cached(file.path(), "pi")
+                .unwrap()
+                .total_out,
+            3
+        );
+        use std::io::Write;
+        let mut append = std::fs::OpenOptions::new()
+            .append(true)
+            .open(file.path())
+            .unwrap();
+        writeln!(append, "{first}").unwrap();
+        assert_eq!(
+            parse_transcript_cached(file.path(), "pi")
+                .unwrap()
+                .total_out,
+            6
+        );
+        assert_eq!(
+            parse_transcript_cached(file.path(), "pi"),
+            parse_transcript(file.path(), "pi")
+        );
     }
 }

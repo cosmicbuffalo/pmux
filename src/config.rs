@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use crate::util::{read_text_for_rewrite, strip_marked_blocks};
 
-const GENERATED_CONFIG_VERSION: &str = "63";
+const GENERATED_CONFIG_VERSION: &str = "67";
 const MANAGED_TMUX_START: &str = "# >>> pmux managed lifecycle >>>";
 const MANAGED_TMUX_END: &str = "# <<< pmux managed lifecycle <<<";
 const MANAGED_TMUX_BLOCK: &str = include_str!("../templates/managed-tmux-lifecycle.conf");
@@ -2566,7 +2566,8 @@ bind k run-shell -b '$HOME/.local/bin/pmux kill-current-and-next "#{session_name
                 "{name}: {}\n{line}",
                 String::from_utf8_lossy(&ran.stderr)
             );
-            let content = server.wait_for(&log, "tmux-init");
+            // Wait for the complete argv prefix, not its first partially written line.
+            let content = server.wait_for(&log, "tmux-init\n--apply\n--socket\n");
             assert!(
                 content.starts_with("tmux-init\n--apply\n--socket\n"),
                 "{name}: {content}\n{line}"

@@ -566,8 +566,12 @@ impl SidebarApp {
     pub(in crate::tui) fn agent_title(&self, index: usize) -> Option<&str> {
         self.processes
             .get(index)
-            .and_then(|process| self.agent_titles.get(&process.process.name))
-            .map(String::as_str)
+            .and_then(|process| {
+                self.agent_titles
+                    .get(&process.process.name)
+                    .filter(|title| title.matches(&process.process))
+            })
+            .map(|title| title.title.as_str())
     }
 
     /// History entries listed under Resumable, newest first: every session
@@ -613,12 +617,19 @@ impl SidebarApp {
     /// Whether the history catalog should be reloaded now, given the sorted
     /// names of the live processes. See [`Self::ensure_history_fetch`].
     pub(in crate::tui) fn history_fetch_due(&self, names: &[String], now: Instant) -> bool {
+        // An agent still without a title keeps the periodic reload going
+        // while this window is hidden, so the title appears once it exists.
+        let missing_title = self.processes.iter().enumerate().any(|(index, process)| {
+            process.process.agent.is_some()
+                && crate::display_session_name(&process.process.name).is_none()
+                && self.agent_title(index).is_none()
+        });
         match self.history_loaded_at {
             None => true,
             Some(loaded) => {
                 self.history_reload_requested
                     || names != self.history_process_names.as_slice()
-                    || (self.window_active
+                    || ((self.window_active || missing_title)
                         && now.saturating_duration_since(loaded) >= HISTORY_REFRESH_INTERVAL)
             }
         }
@@ -680,7 +691,40 @@ impl SidebarApp {
     }
 
     pub(in crate::tui) fn set_history(&mut self, entries: Vec<crate::HistoryEntry>) {
-        self.agent_titles = render::agent_titles(&entries);
+        let mut titles = HashMap::new();
+        for process in &self.processes {
+            let process = &process.process;
+            let fresh = entries
+                .iter()
+                .filter(|entry| {
+                    entry.live && entry.pmux_process.as_deref() == Some(process.name.as_str())
+                })
+                .max_by_key(|entry| entry.last_activity_epoch);
+            let previous = self
+                .agent_titles
+                .get(&process.name)
+                .filter(|title| title.matches(process))
+                .filter(|title| fresh.is_none_or(|entry| entry.session_id == title.session_id));
+            let title = fresh
+                .and_then(|entry| {
+                    entry
+                        .title
+                        .as_ref()
+                        .filter(|title| !title.trim().is_empty())
+                        .map(|title| CachedAgentTitle {
+                            pane_id: process.pane_id.clone(),
+                            created_at: process.created_at,
+                            agent_kind: process.agent.as_ref().map(|agent| agent.kind.clone()),
+                            session_id: entry.session_id.clone(),
+                            title: title.clone(),
+                        })
+                })
+                .or_else(|| previous.cloned());
+            if let Some(title) = title {
+                titles.insert(process.name.clone(), title);
+            }
+        }
+        self.agent_titles = titles;
         self.history = entries;
         // A past session resumed since, or gone from the catalog, loses its
         // drawer.
@@ -1070,7 +1114,66 @@ mod tests {
         assert_eq!(app.agent_title(0), Some("Fix the relay"));
 
         app.set_history(Vec::new());
+        assert_eq!(app.agent_title(0), Some("Fix the relay"));
+        let mut missing = test_history_entry("live", "/work", 31);
+        missing.live = true;
+        missing.pmux_process = Some("demo".to_string());
+        missing.title = None;
+        app.set_history(vec![missing.clone()]);
+        assert_eq!(app.agent_title(0), Some("Fix the relay"));
+        missing.session_id = "new-conversation".to_string();
+        app.set_history(vec![missing]);
         assert_eq!(app.agent_title(0), None);
+    }
+
+    #[test]
+    fn cached_title_never_crosses_a_reused_process_generation() {
+        let mut live = test_history_entry("live", "/work", 30);
+        live.live = true;
+        live.pmux_process = Some("demo".to_string());
+        let mut app = resumable_app(vec![live]);
+        assert_eq!(app.agent_title(0), Some("title live"));
+        let mut replacement = app.processes[0].clone();
+        replacement.process.created_at += 1;
+        app.apply_processes(vec![replacement], 50);
+        app.set_history(Vec::new());
+        assert_eq!(app.agent_title(0), None);
+    }
+
+    #[test]
+    fn newest_live_conversation_wins_and_real_title_changes_apply() {
+        let mut live = test_history_entry("new", "/work", 30);
+        live.live = true;
+        live.pmux_process = Some("demo".to_string());
+        let mut older = live.clone();
+        older.session_id = "old".to_string();
+        older.title = Some("Old title".to_string());
+        older.last_activity_epoch = 10;
+        let mut app = resumable_app(vec![live.clone(), older]);
+        assert_eq!(app.agent_title(0), Some("title new"));
+        live.title = Some("Renamed conversation".to_string());
+        app.set_history(vec![live]);
+        assert_eq!(app.agent_title(0), Some("Renamed conversation"));
+    }
+
+    #[test]
+    fn missing_agent_titles_retry_even_when_window_focus_is_inactive() {
+        let mut app = resumable_app(Vec::new());
+        app.processes = vec![agent("1774574118-qz0tmz4y", "%9", 1, "working", 1)];
+        let names = vec![app.processes[0].process.name.clone()];
+        app.history_process_names = names.clone();
+        app.window_active = false;
+        let now = Instant::now();
+        app.history_loaded_at = Some(now - HISTORY_REFRESH_INTERVAL);
+        assert!(app.history_fetch_due(&names, now));
+        app.history_loaded_at = Some(now);
+        assert!(!app.history_fetch_due(&names, now));
+        let mut title = test_history_entry("live", "/work", 1);
+        title.live = true;
+        title.pmux_process = Some(names[0].clone());
+        app.set_history(vec![title]);
+        app.history_loaded_at = Some(now - HISTORY_REFRESH_INTERVAL);
+        assert!(!app.history_fetch_due(&names, now));
     }
 
     #[test]

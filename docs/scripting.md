@@ -111,6 +111,7 @@ Each process object has these fields (times are Unix epoch seconds):
 | `agent` | object or null | present only for a recognized AI command |
 | `startup` | optional object | present for an agent without a current-launch ai-attn signal |
 | `spawned_by` | optional object | the process that started this one; omitted when there is none |
+| `queue` | optional object | `{messages, status, after}` for messages waiting in the process's [queue](message-queue.md): how many, the first batch's status, and when it is due (epoch seconds or null); omitted when there are none |
 
 `spawned_by` is `{process, created_at, machine, url}`. For a local parent
 `machine` and `url` are `null`, `created_at` is the parent's `created_at`, and
@@ -485,7 +486,7 @@ agent process, read from its transcript: `prompts`, `tools`, `input_tokens`,
 `recent_prompts` (up to three, oldest first), and `churn_series` and
 `output_token_series` resampled to `--buckets` points (default 48) on the
 sidebar's default time axis. `available` is false, with every count zero, for a
-process with no parseable Claude Code, Codex or Cortex Code transcript. Times are Unix epoch
+process with no parseable Claude Code, Codex, Cortex Code or Pi transcript. Times are Unix epoch
 seconds, and `first_at`/`last_at` are null when unknown. The series values
 follow the drawer's graph and may be resampled differently in later releases;
 their field names and types are stable.
@@ -493,6 +494,21 @@ their field names and types are stable.
 ```sh
 pmux activity fix-relay --json --buckets 32
 ```
+
+Pi transcripts are found under `PI_CODING_AGENT_SESSION_DIR`, then under
+`PI_CODING_AGENT_DIR` (default `~/.pi/agent`). An agent whose transcript pmux
+cannot find, such as one in a sandbox or a runner with several sessions, can
+have its transcript registered:
+
+```sh
+pmux activity my-pi-job --source /path/to/session.jsonl --agent pi --json
+```
+
+`--source` is a regular file on this machine in the JSONL format of `--agent`
+(`pi`, `claude`, `codex` or `cortex`). The drawer and later `pmux activity`
+calls read it until the process ends; a new process that reuses the name does
+not inherit it. It changes only where activity is read from, not the agent
+pmux recognizes or how it resumes.
 
 `events` streams newline-delimited JSON snapshots, making it useful for a
 sidebar or a long-running automation client (for a single snapshot, use
