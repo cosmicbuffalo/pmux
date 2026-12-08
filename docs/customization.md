@@ -24,6 +24,11 @@ is ever loaded into your own tmux; keep your settings between them. Reload
 with `prefix + r` or `pmux restart` (both go through `server.conf`), not by
 sourcing `tmux.conf` directly.
 
+After `tmux.conf`, `server.conf` loads every `~/.config/pmux/tmux.d/*.conf`
+in name order. That directory is for tools that integrate with pmux's
+server, so what they set survives a reload without editing your `tmux.conf`;
+see [Drop-ins](#drop-ins).
+
 ## Defaults
 
 The default config sets a `C-p` prefix, mouse mode, vi copy-mode keys,
@@ -70,6 +75,7 @@ files in `~/.config/pmux/`:
 | `status.conf` | Shell-free label, age, and ai-attn status formats | Whenever the generated config changes | Override `status-left` after its `source-file` line in `tmux.conf` |
 | `outer-tmux.conf` | The [integration for your own tmux](tmux-integration.md) | Only its marked integration block | Edit, then `tmux source-file -q ~/.config/pmux/outer-tmux.conf` |
 | `tmux.conf.rb` | Only after `pmux init --tmux-rb`; see [tmux.rb](#tmuxrb) | Never | Edit, then `pmux restart` |
+| `tmux.d/*.conf` | [Drop-ins](#drop-ins) from other tools; pmux creates none | Never | Delete a file to remove what it sets, then `pmux restart` |
 | `server.conf`, `rb/pmux.rb`, `bin/tmux`, `new-process.sh`, `help.sh`, `ai-attn-setup.sh` | Server entry point, pmux's tmux.rb module, the [tmux guard](two-servers.md), and helpers for `prefix + c`/`C`, the key hints popup, and the tmux-ai-attn bootstrap | Whenever the generated config changes or one is missing | Copy a helper under another name and point its binding at the copy |
 | Shell rc block | Completions and wrappers | By `pmux init`, `wrap`, and `unwrap` | Put your own setup outside the markers |
 
@@ -77,6 +83,28 @@ To use a copied helper, replace its path in `tmux.conf`: `new-process.sh` in
 the `bind c` and `bind C` lines, `help.sh` in the `?`, `/` and `h` lines, and
 `ai-attn-setup.sh` (also in `outer-tmux.conf` if your tmux loads it). Keep
 the copy executable.
+
+
+## Drop-ins
+
+A tool that needs tmux config on pmux's server puts it in a file of its own
+at `~/.config/pmux/tmux.d/NAME.conf`. pmux loads these after `tmux.conf`,
+each time the config loads (`pmux restart`, `prefix + r`), so a drop-in may
+read or wrap what `tmux.conf` set, such as `status-left`. A drop-in that
+wraps an option should keep the value it found in an option of its own and
+skip that step when its wrapper is already in place.
+
+Key bindings made in a drop-in count as pmux's config, not as a
+[config loaded by mistake](two-servers.md). pmux never writes or removes
+files in `tmux.d`.
+
+These options are stable for drop-ins and your own status line to read:
+
+| Option | Value |
+| --- | --- |
+| `@pmux_server` | `1` on pmux's server and unset on any other |
+| `@pmux_foreign_config` | `1` while a config loaded by mistake needs `pmux restart --repair` |
+| `@pmux_hints_full_on` | The styled key hints shown while the prefix is down, from `theme.conf` |
 
 ## tmux.rb
 

@@ -655,6 +655,11 @@ module Pmux
       global[:@pmux_server] = 1
       global[:@pmux_loading_config] = 1
       source "~/.config/pmux/tmux.conf"
+      comment <<~'TEXT'.chomp
+        Drop-ins: tmux config that other tools install for pmux's server, loaded
+        after yours so a reload keeps what they set. See docs/customization.md.
+      TEXT
+      raw 'source-file -q "~/.config/pmux/tmux.d/*.conf"'
       global[:@pmux_loading_config].unset
     end
   end

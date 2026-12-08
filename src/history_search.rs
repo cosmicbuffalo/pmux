@@ -4,7 +4,7 @@
 //! [`rank`]: a session's searchable text is its title, agent, id, branch and
 //! displayed directory, joined with spaces, and nucleo scores the query
 //! against that one string. Matched positions are
-//! reported per field so a client (the iOS app) can light them up as the
+//! reported per field so a client can light them up as the
 //! picker would, without reimplementing the matcher.
 
 use crate::history::HistoryEntry;

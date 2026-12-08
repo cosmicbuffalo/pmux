@@ -84,8 +84,12 @@ pmux doctor ai-attn       # diagnose ai-attn relay and tmux host-pane mappings
 pmux doctor ai-attn <name>  # why one process is or isn't relayed
 pmux equalize-panes <pane> --socket <path>  # even out your tmux panes, keeping the sidebar's width
 
-pmux init                 # set up shell completions and wrapper sourcing
+pmux setup                # set up everything: shell, ai-attn, Dredge, wrappers, tmux
+pmux setup --yes          # same, accepting every default
+pmux setup --dry-run      # show what setup would do
+pmux init                 # set up shell completions and wrapper sourcing only
 pmux init --autostart     # also install the boot service (restore after reboot)
+pmux setup --rc-file ~/.zshrc.d/pmux  # keep the shell block in its own file
 pmux preset [NAME]        # list the row presets, or switch the sidebar and picker to one
 ```
 
@@ -143,7 +147,7 @@ process its own ancestor.
 | `inspect` (`i`) | Show command, directory, attachment, and optional agent details for one live process. | `pmux inspect newest` |
 | `capture` | Read the current terminal screen, optionally including scrollback. | `pmux capture worker --lines 80` |
 | `reply` | Read the last assistant text from a Claude Code, Codex or Cortex Code transcript. | `pmux reply worker --json` |
-| `activity` | Summarize transcript activity for a supported Claude Code, Codex or Cortex Code process. | `pmux activity api` |
+| `activity` | Summarize an agent process's transcript activity: tokens, churn, and prompts. | `pmux activity api` |
 | `history` | Search past Claude Code, Codex and Cortex Code sessions. Filter with options such as `--here`, `--agent`, and `--limit`. | `pmux history --here --limit 10` |
 | `resume` | Start a new pmux process that resumes a session returned by `history`; an unambiguous ID prefix is enough. | `pmux resume 019a2b` |
 
@@ -169,13 +173,14 @@ subcommands.
 
 | Command | When to use it | Example |
 | --- | --- | --- |
-| `init` | Install shell completions and wrapper sourcing. Add `--autostart` to install reboot restoration too. The first run at a terminal asks for a row preset; `--preset NAME` answers in advance. | `pmux init --autostart` |
+| `setup` | Set up everything in one go: the shell integration from `init`, ai-attn (installed and wired into your agents) and Dredge, wrappers for the agent CLIs on your `PATH`, and the integration in your tmux config. Safe to rerun; it only does what is missing. `--yes` accepts every default, `--dry-run` shows the plan, `--skip wrap,tmux` leaves those steps out (`--skip ai-attn,dredge` opts out of pmux's dependencies), and `--rc-file FILE` keeps the shell block in FILE (see [Wrappers](#wrappers)). | `pmux setup --yes` |
+| `init` | Install shell completions and wrapper sourcing. Add `--autostart` to install reboot restoration too. The first run at a terminal asks for a row preset; `--preset NAME` answers in advance. `--rc-file FILE` keeps the shell block in FILE (see [Wrappers](#wrappers)). | `pmux init --autostart` |
 | `preset` | List the row presets (`*` marks yours), or switch the sidebar and picker to one. See [Customizing the sidebar and picker](sidebar-customization.md#presets). | `pmux preset compact` |
 | `wrap` (`w`) | Make an ordinary command automatically launch through pmux in Bash or Zsh. | `pmux wrap codex` |
 | `wraps` / `unwrap` | List wrapped commands or remove a wrapper. | `pmux unwrap codex` |
 | `snapshot` | Force a fresh capture of live sessions before a planned reboot. | `pmux snapshot` |
 | `restore` | Recreate sessions from the most recent snapshot and resume supported agents when possible. | `pmux restore` |
-| `doctor` | Check the restore setup, the optional `ai-attn` relay and tmux host-pane mappings, or (`doctor tmux`) both tmux servers for mix-ups. | `pmux doctor tmux` |
+| `doctor` | Check the restore setup, the `ai-attn` relay and tmux host-pane mappings, or (`doctor tmux`) both tmux servers for mix-ups. | `pmux doctor tmux` |
 | `host-socket` | Inside a pmux process, print the socket of your tmux showing it, to target your tmux rather than pmux's server. | `tmux -S "$(pmux host-socket)" source-file ~/.tmux.conf` |
 | `prompt` | Ask in pmux's floating prompt, then run a command with the answer; for your own tmux bindings. See [Floating prompts](customization.md#floating-prompts). | `pmux prompt --title "New branch" -- git switch -c` |
 | `equalize-panes` | Even out the panes of a window in your tmux while keeping the pmux sidebar's width; bind it in place of `select-layout`. See [the equalize key](tmux-integration.md#sidebar-options-and-the-equalize-key). | `pmux equalize-panes "#{pane_id}" --socket "#{socket_path}"` |
@@ -224,6 +229,15 @@ This writes a wrapper function to `~/.config/pmux/wrap.sh` and auto-adds a manag
 
 If your `~/.zshrc` is shared (for example a team dotfiles repo) and sources a personal file such as `~/.zshrc.local`, you can move the marked block into that personal file. As long as `~/.zshrc` has no block of its own, `pmux init`, `wrap` and `unwrap` refresh the block where it now lives instead of adding a new one to `~/.zshrc`, and the uninstaller removes it from there. pmux recognizes `source FILE` and `. FILE` lines whose path is literal or starts with `~`, `$HOME` or `${HOME}`.
 
+To choose the file outright, pass `--rc-file FILE` to `pmux init` or `pmux setup`, for example `--rc-file ~/.zshrc.d/pmux` when a shared `~/.zshrc` sources every file in `~/.zshrc.d/`. pmux creates the file and its directory if needed, expands a leading `~`, `$HOME` or `${HOME}` itself (so an unexpanded path from a script works), and saves the choice in `~/.config/pmux/config.toml`:
+
+```toml
+[shell]
+rc_file = "~/.zshrc.d/pmux"
+```
+
+From then on `init`, `setup`, `wrap` and `unwrap` write the block there without the flag, and a flag naming another file replaces the setting. Switching removes pmux's marked block from the file pmux used before (only the lines between its markers; a symlinked rc file stays a symlink), and the uninstaller removes the block from the configured file too.
+
 ```sh
 pmux wraps             # list currently wrapped commands
 pmux unwrap codex      # remove a wrapper
@@ -259,4 +273,6 @@ terminal to receive it.
 - Launch commands stored in `~/.local/state/pmux/launch_cmds/` are plain text. Avoid passing secrets as command-line arguments.
 - The first pmux command you run creates `~/.config/pmux/` (generated tmux,
   theme, and status config you can customize) and `~/.local/state/pmux/`
-  (private runtime state). `pmux init` additionally edits your shell rc file.
+  (private runtime state). `pmux init` additionally edits your shell rc file,
+  and `pmux setup` also your tmux config and your agents' hook settings
+  (through `ai-attn setup`).

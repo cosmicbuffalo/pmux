@@ -1,5 +1,59 @@
 # Changelog
 
+## 0.2.0 — 2026-12-08
+
+### Setup
+
+- `pmux setup` sets up everything in one command, and the installer now
+  runs it in place of `pmux init`. It runs the shell integration, installs
+  ai-attn and Dredge at the releases pmux is tested with (upgrading copies
+  their installers put there, never replacing a newer one or one installed
+  another way), wires ai-attn into every installed agent, wraps the agent
+  CLIs on your `PATH`, and adds the integration to your tmux config. It is
+  safe to rerun; `--yes`, `--dry-run`, and `--skip` control it.
+- ai-attn and Dredge are dependencies of pmux rather than optional add-ons:
+  `pmux setup`, and so the installer, always installs them, and setup exits
+  with an error if either cannot be installed. `--skip ai-attn` and
+  `--skip dredge` remain as an opt-out.
+- pmux recognizes GitHub Copilot CLI (`copilot`), Grok Build (`grok`),
+  Antigravity CLI (`agy`) and Oh My Pi (`omp`) as agents: `pmux setup` offers
+  to wrap them, the sidebar tags them, and `restore`, `respawn` and `resume`
+  resume Copilot, Grok and Oh My Pi conversations.
+- `pmux setup` installs ai-attn v0.7.0, which adds hooks for those agents
+  and for Gemini CLI and Pi, and can report agent state as OSC 7501 program
+  status (`osc7501 = true` in its config) for terminals and tmux builds that
+  show it.
+- The installer's `PMUX_SKIP_SETUP=1` replaces `PMUX_SKIP_INIT=1` (still
+  accepted), and `PMUX_SETUP_ARGS` passes options to `pmux setup`. It
+  reloads a running pmux server after setup even when setup stops early.
+- `pmux init --rc-file FILE` and `pmux setup --rc-file FILE` keep the shell
+  block in a file of its own, such as `~/.zshrc.d/pmux` when `~/.zshrc` is a
+  shared team file. The choice is saved as `rc_file` under `[shell]` in
+  `config.toml`, so later `init`, `setup`, `wrap` and `unwrap` runs keep
+  using it; switching moves the block out of the old rc file, and the
+  uninstaller removes it from the configured one.
+
+### AI agents
+
+- The sidebar drawer and `pmux activity` show Pi's prompts, tool calls,
+  tokens and lines changed, read from Pi's own transcripts.
+- `pmux activity NAME --source FILE --agent KIND` registers a transcript for
+  an agent whose own pmux cannot find, such as one running in a sandbox.
+- Codex conversations that begin with an image stay in `pmux history` and
+  the Resumable group.
+- A sidebar row keeps its conversation title when a history refresh comes
+  back without it, and a row still missing its title keeps looking for it
+  while the window is hidden.
+
+### Automation
+
+- Processes in `ls --json`, `inspect` and `events` have a `queue` object
+  while messages wait in their queue: how many, the first batch's status,
+  and when it is due.
+- Tools that integrate with pmux's server can install tmux config in
+  `~/.config/pmux/tmux.d/*.conf`, which pmux loads after `tmux.conf` on
+  every start and reload.
+
 ## 0.1.0 — 2026-11-12
 
 First public release.

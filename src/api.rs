@@ -54,6 +54,22 @@ pub struct ProcessInfo {
     /// parent) still alive. See `crate::lineage`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spawned_by: Option<crate::SpawnedBy>,
+    /// Messages queued for the process (`pmux queue`), present while any
+    /// wait to be sent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub queue: Option<QueueInfo>,
+}
+
+/// What waits in a process's message queue: the status line's `Q:` badge.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+pub struct QueueInfo {
+    /// Messages not yet sent, across its batches.
+    pub messages: usize,
+    /// The first batch's status: draft, scheduled, paused, held, sending or
+    /// uncertain.
+    pub status: String,
+    /// When a scheduled batch is due, in epoch seconds.
+    pub after: Option<i64>,
 }
 
 /// ai-auto state for one pane, read from the pane options ai-auto maintains.
@@ -110,9 +126,11 @@ pub fn build_state_snapshot(sessions: &[SessionInfo]) -> StateSnapshot {
     );
     let auto = load_auto_infos(now_epoch());
     let mut parents = crate::lineage::live_parents(sessions);
+    let mut queues = load_queue_infos();
     for process in &mut state.sessions {
         process.auto = auto.get(&process.pane_id).cloned();
         process.spawned_by = parents.remove(&process.name);
+        process.queue = queues.remove(&process.pane_id);
     }
     state
 }
@@ -174,6 +192,57 @@ fn visible_screen(pane_id: &str) -> Option<String> {
             .collect::<Vec<_>>()
             .join("\n")
     })
+}
+
+// Pending queue batches, keyed by the pane they are for. A batch counts only
+// while its pane still has the identity it was queued for. One tmux call, and
+// none when nothing is queued.
+fn load_queue_infos() -> HashMap<String, QueueInfo> {
+    let batches = crate::queue::pending_batches();
+    if batches.is_empty() {
+        return HashMap::new();
+    }
+    let Ok(output) = crate::tmux::tmux_cmd()
+        .args([
+            "list-panes",
+            "-a",
+            "-F",
+            "#{pane_id}\t#{@pmux_queue_identity}\t#{pane_pid}\t#{pane_dead}",
+        ])
+        .output()
+    else {
+        return HashMap::new();
+    };
+    queue_infos(&batches, &String::from_utf8_lossy(&output.stdout))
+}
+
+pub(crate) fn queue_infos(
+    batches: &[crate::queue::Batch],
+    panes: &str,
+) -> HashMap<String, QueueInfo> {
+    let live: HashMap<&str, (&str, &str)> = panes
+        .lines()
+        .filter_map(|line| {
+            let mut cols = line.split('\t');
+            let (pane, token, pid, dead) = (cols.next()?, cols.next()?, cols.next()?, cols.next()?);
+            (dead == "0" && !token.is_empty()).then_some((pane, (token, pid)))
+        })
+        .collect();
+    let mut infos: HashMap<String, QueueInfo> = HashMap::new();
+    for batch in batches {
+        if live.get(batch.target.pane.as_str()) != Some(&batch.target.identity()) {
+            continue;
+        }
+        infos
+            .entry(batch.target.pane.clone())
+            .and_modify(|info| info.messages += batch.messages.len())
+            .or_insert_with(|| QueueInfo {
+                messages: batch.messages.len(),
+                status: batch.status.label().to_string(),
+                after: batch.after,
+            });
+    }
+    infos
 }
 
 // ai-auto's pane options, keyed by pane id. One tmux call per snapshot;
@@ -281,6 +350,7 @@ pub(crate) fn build_state_snapshot_from(
                 startup,
                 auto: None,
                 spawned_by: None,
+                queue: None,
             }
         })
         .collect();

@@ -129,6 +129,10 @@ fn pmux_launch_cmds_dir() -> Result<PathBuf> {
 }
 
 // Return the directory for per-session launch CWD files.
+fn pmux_activity_sources_dir() -> Result<PathBuf> {
+    Ok(pmux_state_dir()?.join("activity_sources"))
+}
+
 fn pmux_launch_cwds_dir() -> Result<PathBuf> {
     Ok(pmux_state_dir()?.join("launch_cwds"))
 }
@@ -366,6 +370,59 @@ pub(crate) fn read_stored_session_agent_identity(
     }))
 }
 
+/// Explicit host transcript source for a process with nonstandard session storage.
+/// Generation-bound so a reused process name never inherits private activity.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub(crate) struct SessionActivitySource {
+    pub agent: String,
+    pub path: PathBuf,
+    pub created_epoch: i64,
+}
+
+pub(crate) fn write_session_activity_source(
+    name: &str,
+    agent: &str,
+    path: &Path,
+    created_epoch: i64,
+) -> Result<()> {
+    let path = path
+        .canonicalize()
+        .context("activity source does not exist")?;
+    if !path.is_file() {
+        anyhow::bail!("activity source must be a regular file");
+    }
+    let source = SessionActivitySource {
+        agent: agent.into(),
+        path,
+        created_epoch,
+    };
+    with_state_lock(|| {
+        write_state_file(
+            &pmux_activity_sources_dir()?.join(name),
+            &serde_json::to_string(&source)?,
+        )
+    })
+}
+
+pub(crate) fn read_session_activity_source(name: &str) -> Result<Option<SessionActivitySource>> {
+    let Some(epoch) = crate::tmux::session_created_epoch(name)? else {
+        return Ok(None);
+    };
+    read_activity_source_for_generation(name, epoch)
+}
+
+fn read_activity_source_for_generation(
+    name: &str,
+    epoch: i64,
+) -> Result<Option<SessionActivitySource>> {
+    let Some(raw) = read_optional_trimmed(&pmux_activity_sources_dir()?.join(name))? else {
+        return Ok(None);
+    };
+    let source: SessionActivitySource =
+        serde_json::from_str(&raw).context("invalid activity source metadata")?;
+    Ok((source.created_epoch == epoch).then_some(source))
+}
+
 // Build the source/destination pairs for all per-session metadata files.
 fn session_state_paths(old_name: &str, new_name: &str) -> Result<Vec<(PathBuf, PathBuf)>> {
     let dirs = [
@@ -373,6 +430,7 @@ fn session_state_paths(old_name: &str, new_name: &str) -> Result<Vec<(PathBuf, P
         pmux_launch_cwds_dir()?,
         pmux_host_panes_dir()?,
         pmux_agent_sessions_dir()?,
+        pmux_activity_sources_dir()?,
         pmux_agent_starts_dir()?,
         pmux_last_inputs_dir()?,
         pmux_parents_dir()?,
@@ -445,6 +503,7 @@ pub(crate) fn remove_session_metadata(session_name: &str) -> Result<()> {
         pmux_launch_cwds_dir()?,
         pmux_host_panes_dir()?,
         pmux_agent_sessions_dir()?,
+        pmux_activity_sources_dir()?,
         pmux_agent_starts_dir()?,
         pmux_last_inputs_dir()?,
         pmux_parents_dir()?,
@@ -489,6 +548,7 @@ pub(crate) fn cleanup_stale_session_metadata(live_sessions: &[SessionInfo]) -> R
     remove_stale_files_in_dir(pmux_launch_cwds_dir()?, &live)?;
     remove_stale_files_in_dir(pmux_host_panes_dir()?, &live)?;
     remove_stale_files_in_dir(pmux_agent_sessions_dir()?, &live)?;
+    remove_stale_files_in_dir(pmux_activity_sources_dir()?, &live)?;
     remove_stale_files_in_dir(pmux_agent_starts_dir()?, &live)?;
     remove_stale_files_in_dir(pmux_last_inputs_dir()?, &live)?;
     remove_stale_files_in_dir(pmux_parents_dir()?, &live)?;
@@ -1134,6 +1194,52 @@ mod tests {
             assert_eq!(
                 read_session_launch_cwd("new").unwrap().as_deref(),
                 Some("/work/stale")
+            );
+        });
+    }
+    #[test]
+    fn activity_source_is_generation_bound_and_migrates_on_rename() {
+        with_temp_home(|| {
+            let file = tempfile::NamedTempFile::new().unwrap();
+            super::write_session_activity_source("old", "pi", file.path(), 42).unwrap();
+            let source = super::read_activity_source_for_generation("old", 42)
+                .unwrap()
+                .unwrap();
+            assert_eq!(source.agent, "pi");
+            assert_eq!(source.path, file.path().canonicalize().unwrap());
+            assert!(
+                super::read_activity_source_for_generation("old", 43)
+                    .unwrap()
+                    .is_none()
+            );
+            super::migrate_session_state("old", "new").unwrap();
+            assert!(
+                super::read_activity_source_for_generation("old", 42)
+                    .unwrap()
+                    .is_none()
+            );
+            assert!(
+                super::read_activity_source_for_generation("new", 42)
+                    .unwrap()
+                    .is_some()
+            );
+        });
+    }
+
+    #[test]
+    fn activity_source_refuses_non_file_and_cleanup_removes_it() {
+        with_temp_home(|| {
+            let directory = tempfile::tempdir().unwrap();
+            assert!(
+                super::write_session_activity_source("old", "pi", directory.path(), 42).is_err()
+            );
+            let file = tempfile::NamedTempFile::new().unwrap();
+            super::write_session_activity_source("old", "pi", file.path(), 42).unwrap();
+            super::remove_session_metadata("old").unwrap();
+            assert!(
+                super::read_activity_source_for_generation("old", 42)
+                    .unwrap()
+                    .is_none()
             );
         });
     }

@@ -493,6 +493,12 @@ enum Commands {
         /// How many buckets each emitted activity series is resampled to.
         #[arg(long, default_value_t = 48)]
         buckets: usize,
+        /// Register this host JSONL transcript as the process activity source.
+        #[arg(long, requires = "agent")]
+        source: Option<std::path::PathBuf>,
+        /// Format of --source; no agent identity or resume command is changed.
+        #[arg(long, requires = "source", value_parser = ["pi", "claude", "codex", "cortex"])]
+        agent: Option<String>,
     },
 
     /// Wait for a process to exit or for an explicit agent state.
@@ -644,6 +650,33 @@ enum Commands {
         shell: clap_complete::Shell,
     },
 
+    /// Set up everything in one go: shell integration, ai-attn and Dredge,
+    /// agent hooks, wrappers for your agents, and your tmux. Safe to rerun;
+    /// it only does what is missing.
+    Setup {
+        /// Accept every default without asking.
+        #[arg(long, short = 'y')]
+        yes: bool,
+        /// Show what would happen without changing anything.
+        #[arg(long)]
+        dry_run: bool,
+        /// Leave out a step (repeatable, or comma-separated).
+        #[arg(long, value_enum, value_delimiter = ',')]
+        skip: Vec<crate::onboard::Step>,
+        /// Also install the boot service so pmux restores sessions after a reboot.
+        #[arg(long)]
+        autostart: bool,
+        /// How the sidebar and picker show processes (see `pmux preset`).
+        #[arg(long)]
+        preset: Option<String>,
+        /// Keep pmux's shell block in FILE instead of ~/.zshrc or ~/.bashrc
+        /// (for example ~/.zshrc.d/pmux when your rc file is shared). Saved
+        /// under [shell] rc_file in ~/.config/pmux/config.toml, so later runs
+        /// keep using it; the block moves out of the old rc file.
+        #[arg(long, value_name = "FILE")]
+        rc_file: Option<String>,
+    },
+
     /// Set up shell completions and wrapper sourcing in your shell rc.
     Init {
         /// Also install the boot service so pmux restores sessions after a reboot.
@@ -665,6 +698,12 @@ enum Commands {
         /// Remove pmux's agent guidance and stop installing it.
         #[arg(long)]
         no_agent_docs: bool,
+        /// Keep pmux's shell block in FILE instead of ~/.zshrc or ~/.bashrc
+        /// (for example ~/.zshrc.d/pmux when your rc file is shared). Saved
+        /// under [shell] rc_file in ~/.config/pmux/config.toml, so later runs
+        /// keep using it; the block moves out of the old rc file.
+        #[arg(long, value_name = "FILE")]
+        rc_file: Option<String>,
     },
 
     /// List the row presets, or switch the sidebar and picker to one.
@@ -1029,6 +1068,10 @@ fn build_help_text(binary: &str) -> String {
         (
             "Setup and diagnostics",
             &[
+                (
+                    "setup [--yes]",
+                    "Install and wire everything; safe to rerun",
+                ),
                 (
                     "init [--autostart]",
                     "Shell integration; --autostart restores at login",
@@ -1892,8 +1935,18 @@ pub fn run() -> Result<()> {
             target,
             json,
             buckets,
+            source,
+            agent,
         }) => {
             let process = crate::inspect(&target)?;
+            if let (Some(source), Some(agent)) = (source, agent) {
+                crate::state::write_session_activity_source(
+                    &process.name,
+                    &agent,
+                    &source,
+                    process.created_at,
+                )?;
+            }
             let report = ActivityReport::load(&process.name, buckets);
             if json {
                 print_json(&report)
@@ -2101,14 +2154,31 @@ pub fn run() -> Result<()> {
                 Ok(())
             }
         }
+        Some(Commands::Setup {
+            yes,
+            dry_run,
+            skip,
+            autostart,
+            preset,
+            rc_file,
+        }) => crate::onboard::run(crate::onboard::Options {
+            yes,
+            dry_run,
+            skip,
+            autostart,
+            preset,
+            rc_file,
+        }),
         Some(Commands::Init {
             autostart,
             tmux_rb,
             preset,
             agent_docs,
             no_agent_docs,
+            rc_file,
         }) => {
-            let (rc_path, changed, boot_message) = crate::init_with_autostart(autostart)?;
+            let (rc_path, changed, boot_message) =
+                crate::init_with_autostart(autostart, rc_file.as_deref())?;
             match preset {
                 Some(name) => {
                     crate::set_row_preset(&name)?;
@@ -2733,6 +2803,7 @@ mod tests {
             startup: None,
             auto: None,
             spawned_by: None,
+            queue: None,
         }
     }
 
@@ -2940,6 +3011,7 @@ mod tests {
             target,
             json,
             buckets,
+            ..
         }) = cli.command
         else {
             panic!("expected activity command");
@@ -3175,6 +3247,38 @@ mod tests {
         assert!(
             !text.contains("{binary}"),
             "template variable should be replaced"
+        );
+    }
+    #[test]
+    fn activity_source_requires_format_and_rejects_unknown_agents() {
+        assert!(
+            Cli::try_parse_from(["pmux", "activity", "pi-job", "--source", "/tmp/pi.jsonl"])
+                .is_err()
+        );
+        assert!(
+            Cli::try_parse_from([
+                "pmux",
+                "activity",
+                "pi-job",
+                "--source",
+                "/tmp/pi.jsonl",
+                "--agent",
+                "unknown"
+            ])
+            .is_err()
+        );
+        assert!(
+            Cli::try_parse_from([
+                "pmux",
+                "activity",
+                "pi-job",
+                "--source",
+                "/tmp/pi.jsonl",
+                "--agent",
+                "pi",
+                "--json"
+            ])
+            .is_ok()
         );
     }
 }

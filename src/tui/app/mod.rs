@@ -181,6 +181,30 @@ pub(in crate::tui) enum HeaderNotice {
     Graph,
 }
 
+#[derive(Debug, Clone)]
+struct CachedAgentTitle {
+    pane_id: String,
+    created_at: i64,
+    agent_kind: Option<String>,
+    session_id: String,
+    title: String,
+}
+
+impl CachedAgentTitle {
+    fn matches(&self, process: &crate::ProcessInfo) -> bool {
+        !self.pane_id.is_empty()
+            && self.created_at > 0
+            && self.pane_id == process.pane_id
+            && self.created_at == process.created_at
+            && self.agent_kind.as_deref() == process.agent.as_ref().map(|agent| agent.kind.as_str())
+            && process
+                .agent
+                .as_ref()
+                .and_then(|agent| agent.session_id.as_deref())
+                .is_none_or(|id| id == self.session_id)
+    }
+}
+
 #[derive(Debug)]
 pub(super) struct SidebarApp {
     pub(super) processes: Vec<crate::SidebarProcess>,
@@ -296,7 +320,7 @@ pub(super) struct SidebarApp {
     /// titles). Loaded on a background thread; see [`Self::ensure_history_fetch`].
     pub(super) history: Vec<crate::HistoryEntry>,
     /// Agent conversation titles by the pmux process hosting them.
-    agent_titles: HashMap<String, String>,
+    agent_titles: HashMap<String, CachedAgentTitle>,
     history_tx: Sender<Result<Vec<crate::HistoryEntry>, String>>,
     history_rx: Receiver<Result<Vec<crate::HistoryEntry>, String>>,
     history_loading: bool,
@@ -492,6 +516,11 @@ impl SidebarApp {
         list_height: u16,
     ) {
         self.processes = processes;
+        self.agent_titles.retain(|name, title| {
+            self.processes
+                .iter()
+                .any(|process| process.process.name == *name && title.matches(&process.process))
+        });
         self.settle_courses();
         if let Ok(grouping) = crate::read_sidebar_grouping() {
             self.grouping = grouping;

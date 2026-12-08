@@ -38,7 +38,7 @@ use crate::util::sanitize_terminal_text;
 
 /// Bump when [`TranscriptMeta`] or its extraction changes, so stale cached
 /// metadata is reparsed instead of trusted.
-const INDEX_VERSION: u32 = 3;
+const INDEX_VERSION: u32 = 4;
 /// Bytes read from the start of a transcript (always finishing the line, since
 /// Codex's first record embeds the full base instructions).
 const HEAD_BYTES: u64 = 512 * 1024;
@@ -122,6 +122,12 @@ pub struct HistoryQuery {
     /// Only sessions whose cwd is this directory or inside it.
     pub within: Option<PathBuf>,
     pub limit: Option<usize>,
+}
+
+/// Whether the catalog reads this agent's transcripts, so a process of that
+/// kind can get its conversation title from it.
+pub(crate) fn catalogs(agent: &str) -> bool {
+    matches!(agent, "claude" | "codex" | "cortex")
 }
 
 /// Root directories of the agents' session stores. Missing roots are fine:
@@ -1315,6 +1321,82 @@ mod tests {
         assert_eq!(
             scan(&sources, Some(&cache))[0].1.ai_title.as_deref(),
             Some("fresh")
+        );
+    }
+
+    #[test]
+    fn image_first_codex_prompt_survives_when_recent_user_messages_leave_the_tail() {
+        let tmp = TempDir::new().unwrap();
+        let cwd = tmp.path().to_str().unwrap().to_string();
+        let path = codex_rollout(tmp.path(), CODEX_ID, &cwd, "cli");
+        let header = fs::read_to_string(&path)
+            .unwrap()
+            .lines()
+            .next()
+            .unwrap()
+            .to_string();
+        let message = serde_json::json!({
+            "type":"response_item", "payload":{"type":"message", "role":"user", "content":[
+                {"type":"input_text", "text":"<image name=[Image #1] path=/tmp/screenshot.png>"},
+                {"type":"input_image", "image_url":"data:image/png;base64,example"},
+                {"type":"input_text", "text":"</image>"},
+                {"type":"input_text", "text":"Improve the permission review"},
+                {"type":"input_text", "text":"and keep the normal key animation"}
+            ]}
+        });
+        let filler = format!(
+            "{}\n",
+            serde_json::json!({"type":"event_msg", "payload":{"type":"tool_result", "padding":"x".repeat(1000)}})
+        );
+        let recent = serde_json::json!({"type":"response_item", "payload":{"type":"message", "role":"user", "content":[{"type":"input_text", "text":"A later request"}]}});
+        let mut text = format!("{header}\n{message}\n{}{}\n", filler.repeat(800), recent);
+        write(&path, &text);
+        write(
+            &tmp.path().join("codex/session_index.jsonl"),
+            &format!("{{\"id\":\"{CODEX_ID}\",\"thread_name\":\"Stable generated title\"}}\n"),
+        );
+        let mut live = LiveSessions::default();
+        live.insert_pmux("codex", CODEX_ID, "1774574118-qz0tmz4y");
+        for _ in 0..2 {
+            let entries = catalog(
+                tmp.path(),
+                &live,
+                &HistoryQuery {
+                    include_live: true,
+                    ..Default::default()
+                },
+            );
+            assert_eq!(entries.len(), 1);
+            assert_eq!(entries[0].title.as_deref(), Some("Stable generated title"));
+            assert_eq!(
+                entries[0].first_prompt.as_deref(),
+                Some("Improve the permission review and keep the normal key animation")
+            );
+            assert_eq!(
+                entries[0].pmux_process.as_deref(),
+                Some("1774574118-qz0tmz4y")
+            );
+            text.push_str(&filler.repeat(400));
+            write(&path, &text);
+        }
+    }
+
+    #[test]
+    fn codex_text_after_injected_blocks_is_not_lost() {
+        let payload = serde_json::json!({"content":[
+            {"text":"# AGENTS.md instructions for /work"},
+            {"text":"<environment_context>injected</environment_context>"},
+            {"text":"Please fix this"}, {"text":"and add a regression test"}
+        ]});
+        assert_eq!(
+            codex_message_text(&payload).as_deref(),
+            Some("Please fix this and add a regression test")
+        );
+        assert!(
+            codex_message_text(
+                &serde_json::json!({"content":[{"text":"<image>"},{"text":"</image>"}]})
+            )
+            .is_none()
         );
     }
 
