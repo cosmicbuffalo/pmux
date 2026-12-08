@@ -16,8 +16,10 @@
   Antigravity CLI (`agy`) and Oh My Pi (`omp`) as agents: `pmux setup` offers
   to wrap them, the sidebar tags them, and `restore`, `respawn` and `resume`
   resume Copilot, Grok and Oh My Pi conversations.
-- `pmux setup` installs ai-attn v0.6.0, which adds hooks for those agents
-  and for Gemini CLI and Pi.
+- `pmux setup` installs ai-attn v0.7.0, which adds hooks for those agents
+  and for Gemini CLI and Pi, and can report agent state as OSC 7501 program
+  status (`osc7501 = true` in its config) for terminals and tmux builds that
+  show it.
 - The installer's `PMUX_SKIP_SETUP=1` replaces `PMUX_SKIP_INIT=1` (still
   accepted), and `PMUX_SETUP_ARGS` passes options to `pmux setup`.
 - `pmux init --rc-file FILE` and `pmux setup --rc-file FILE` keep the shell

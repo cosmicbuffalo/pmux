@@ -58,8 +58,8 @@ struct Companion {
 
 const AI_ATTN: Companion = Companion {
     name: "ai-attn",
-    tag: "v0.6.0",
-    version: (0, 6, 0),
+    tag: "v0.7.0",
+    version: (0, 7, 0),
     installer_sha256: "086cebfa58c29763548020084a136b4ff3b2cb8c3ce75269c5a492257377a645",
     interpreter: "bash",
     version_env: "AI_ATTN_VERSION",
