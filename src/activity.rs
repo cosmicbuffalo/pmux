@@ -139,11 +139,12 @@ pub enum DrawerState {
 /// and the sidebar asks again every few seconds, so parses are cached per file
 /// and continue from where the last one stopped (see [`parse_transcript_cached`]).
 pub fn load_activity(process_name: &str) -> DrawerState {
-    if let Ok(Some(source)) = read_session_activity_source(process_name) {
-        return match parse_transcript_cached(&source.path, &source.agent) {
-            Some(data) => DrawerState::Ready(Box::new(data)),
-            None => DrawerState::Unavailable,
-        };
+    // A registered file that is gone or unreadable (rotated, deleted) falls
+    // through to the agent's own transcript rather than giving up for good.
+    if let Ok(Some(source)) = read_session_activity_source(process_name)
+        && let Some(data) = parse_transcript_cached(&source.path, &source.agent)
+    {
+        return DrawerState::Ready(Box::new(data));
     }
     let Ok(Some(identity)) = read_session_agent_identity(process_name) else {
         return DrawerState::Unavailable;
