@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.2.1 — 2026-12-08
+
+### Fixes
+
+- The tmux status pill and the attach picker title a process from the same
+  conversation as the sidebar, its newest live one. A process hosting two
+  conversations (an older one still live after `/clear`, or a past session
+  under the same name) could show a different title in each.
+- Finding tools on `PATH` (setup's ai-attn and Dredge, the clipboard program,
+  tmux.rb, and the key hints) accepts only executable files everywhere; a
+  non-executable `tmux.rb` or `tmux_rb` file earlier on `PATH` is skipped.
+- The activity drawer runs tmux once per refresh instead of twice.
+
 ## 0.2.0 — 2026-12-08
 
 ### Setup

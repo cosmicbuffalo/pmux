@@ -142,10 +142,7 @@ fn live_agent_titles() -> Result<HashMap<String, String>> {
         include_live: true,
         ..crate::HistoryQuery::default()
     };
-    Ok(crate::history(&query)?
-        .into_iter()
-        .filter_map(|entry| Some((entry.pmux_process?, entry.title?)))
-        .collect())
+    Ok(crate::render::agent_titles(&crate::history(&query)?))
 }
 
 /// The status label options as each session has them now.

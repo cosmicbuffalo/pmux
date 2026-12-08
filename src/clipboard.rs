@@ -230,16 +230,7 @@ fn local_clipboard_command(
 }
 
 fn program_on_path(program: &str) -> bool {
-    std::env::var_os("PATH").is_some_and(|path| {
-        std::env::split_paths(&path).any(|dir| {
-            let candidate = dir.join(program);
-            candidate.is_file()
-                && std::fs::metadata(&candidate).is_ok_and(|meta| {
-                    use std::os::unix::fs::PermissionsExt;
-                    meta.permissions().mode() & 0o111 != 0
-                })
-        })
-    })
+    crate::util::find_on_path(program).is_some()
 }
 
 /// Run `argv` with `text` on stdin and the user's display variables. X11 and

@@ -487,12 +487,44 @@ pub fn prompt_label(data: &crate::ActivityData) -> String {
     format!("{}p", fmt_count(u64::from(data.prompts)))
 }
 
+/// The conversation each live process is showing, keyed by process name: of
+/// the live catalog entries a process hosts (an older conversation can stay
+/// live alongside a newer one, for example after `/clear`), the one with the
+/// latest activity. The sidebar, the status pill and the attach picker all
+/// title a process from this choice so they agree.
+pub fn newest_live_entries(entries: &[crate::HistoryEntry]) -> HashMap<&str, &crate::HistoryEntry> {
+    let mut newest: HashMap<&str, &crate::HistoryEntry> = HashMap::new();
+    for entry in entries.iter().filter(|entry| entry.live) {
+        let Some(process) = entry.pmux_process.as_deref() else {
+            continue;
+        };
+        newest
+            .entry(process)
+            .and_modify(|current| {
+                // Ties go to the later entry, as `max_by_key` does.
+                if entry.last_activity_epoch >= current.last_activity_epoch {
+                    *current = entry;
+                }
+            })
+            .or_insert(entry);
+    }
+    newest
+}
+
+/// A catalog title worth showing: present and not blank.
+pub fn entry_title(entry: &crate::HistoryEntry) -> Option<&str> {
+    entry
+        .title
+        .as_deref()
+        .filter(|title| !title.trim().is_empty())
+}
+
 /// Each live process's agent conversation title, keyed by process name, from
-/// a history catalog loaded with `include_live`.
+/// a history catalog loaded with `include_live` (see [`newest_live_entries`]).
 pub fn agent_titles(entries: &[crate::HistoryEntry]) -> HashMap<String, String> {
-    entries
-        .iter()
-        .filter_map(|entry| Some((entry.pmux_process.clone()?, entry.title.clone()?)))
+    newest_live_entries(entries)
+        .into_iter()
+        .filter_map(|(process, entry)| Some((process.to_string(), entry_title(entry)?.to_string())))
         .collect()
 }
 
@@ -1137,6 +1169,54 @@ impl Drop for EventStream {
 
 #[cfg(test)]
 mod tests {
+    fn catalog_entry(
+        id: &str,
+        process: Option<&str>,
+        live: bool,
+        epoch: i64,
+        title: Option<&str>,
+    ) -> crate::HistoryEntry {
+        crate::HistoryEntry {
+            agent: "claude".to_string(),
+            session_id: id.to_string(),
+            title: title.map(str::to_string),
+            title_source: None,
+            first_prompt: None,
+            cwd: None,
+            cwd_exists: true,
+            git_branch: None,
+            started_epoch: None,
+            last_activity_epoch: epoch,
+            transcript: format!("/tmp/{id}.jsonl"),
+            live,
+            pmux_process: process.map(str::to_string),
+            resume_command: None,
+        }
+    }
+
+    // Every surface titles a process from its newest live conversation: an
+    // older live one or a past one never wins, and a newest one without a
+    // title leaves the process untitled rather than borrowing another's.
+    #[test]
+    fn agent_titles_follow_the_newest_live_conversation() {
+        let entries = vec![
+            catalog_entry("old", Some("demo"), true, 10, Some("Old conversation")),
+            catalog_entry("new", Some("demo"), true, 30, Some("New conversation")),
+            catalog_entry("past", Some("demo"), false, 50, Some("Past conversation")),
+            catalog_entry("a", Some("blank"), true, 10, Some("Earlier title")),
+            catalog_entry("b", Some("blank"), true, 20, Some("  ")),
+            catalog_entry("solo", None, true, 99, Some("Outside pmux")),
+        ];
+        let titles = agent_titles(&entries);
+        assert_eq!(
+            titles.get("demo").map(String::as_str),
+            Some("New conversation")
+        );
+        assert_eq!(titles.get("blank"), None);
+        assert_eq!(titles.len(), 1);
+        assert_eq!(newest_live_entries(&entries)["blank"].session_id, "b");
+    }
+
     use super::*;
     use crate::api::{AgentInfo, ProcessInfo};
     use crate::util::now_epoch;

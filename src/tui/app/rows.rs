@@ -697,14 +697,10 @@ impl SidebarApp {
 
     pub(in crate::tui) fn set_history(&mut self, entries: Vec<crate::HistoryEntry>) {
         let mut titles = HashMap::new();
+        let newest = crate::render::newest_live_entries(&entries);
         for process in &self.processes {
             let process = &process.process;
-            let fresh = entries
-                .iter()
-                .filter(|entry| {
-                    entry.live && entry.pmux_process.as_deref() == Some(process.name.as_str())
-                })
-                .max_by_key(|entry| entry.last_activity_epoch);
+            let fresh = newest.get(process.name.as_str()).copied();
             let previous = self
                 .agent_titles
                 .get(&process.name)
@@ -712,17 +708,13 @@ impl SidebarApp {
                 .filter(|title| fresh.is_none_or(|entry| entry.session_id == title.session_id));
             let title = fresh
                 .and_then(|entry| {
-                    entry
-                        .title
-                        .as_ref()
-                        .filter(|title| !title.trim().is_empty())
-                        .map(|title| CachedAgentTitle {
-                            pane_id: process.pane_id.clone(),
-                            created_at: process.created_at,
-                            agent_kind: process.agent.as_ref().map(|agent| agent.kind.clone()),
-                            session_id: entry.session_id.clone(),
-                            title: title.clone(),
-                        })
+                    crate::render::entry_title(entry).map(|title| CachedAgentTitle {
+                        pane_id: process.pane_id.clone(),
+                        created_at: process.created_at,
+                        agent_kind: process.agent.as_ref().map(|agent| agent.kind.clone()),
+                        session_id: entry.session_id.clone(),
+                        title: title.to_string(),
+                    })
                 })
                 .or_else(|| previous.cloned());
             if let Some(title) = title {

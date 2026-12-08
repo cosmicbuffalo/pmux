@@ -404,14 +404,10 @@ pub(crate) fn write_session_activity_source(
     })
 }
 
-pub(crate) fn read_session_activity_source(name: &str) -> Result<Option<SessionActivitySource>> {
-    let Some(epoch) = crate::tmux::session_created_epoch(name)? else {
-        return Ok(None);
-    };
-    read_activity_source_for_generation(name, epoch)
-}
-
-fn read_activity_source_for_generation(
+/// The activity source registered for the session that currently runs under
+/// `name`, given that session's creation epoch. A source registered by an
+/// earlier session with the same name is ignored.
+pub(crate) fn read_activity_source_for_generation(
     name: &str,
     epoch: i64,
 ) -> Result<Option<SessionActivitySource>> {

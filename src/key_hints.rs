@@ -340,15 +340,12 @@ fn tool_installed(tool: &str) -> bool {
     if name.contains('/') {
         return std::path::Path::new(&name).is_file();
     }
-    let home_bin = std::env::var_os("HOME")
-        .map(|home| std::path::Path::new(&home).join(".local/bin"))
-        .into_iter();
-    std::env::var_os("PATH")
-        .map(|path| std::env::split_paths(&path).collect::<Vec<_>>())
-        .unwrap_or_default()
-        .into_iter()
-        .chain(home_bin)
-        .any(|dir| dir.join(&name).is_file())
+    // ~/.local/bin too, where pmux setup installs tools, for a PATH that
+    // lacks it (such as tmux run-shell's).
+    crate::util::find_on_path(&name).is_some()
+        || std::env::var_os("HOME").is_some_and(|home| {
+            crate::util::is_executable(&std::path::Path::new(&home).join(".local/bin").join(&name))
+        })
 }
 
 #[cfg(test)]

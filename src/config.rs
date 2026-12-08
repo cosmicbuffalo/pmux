@@ -278,10 +278,7 @@ fn tmux_rb_command() -> Option<PathBuf> {
     if let Some(bin) = env::var_os("TMUX_RB_BIN").filter(|bin| !bin.is_empty()) {
         return Some(PathBuf::from(bin)).filter(|bin| bin.is_file());
     }
-    let path = env::var_os("PATH")?;
-    env::split_paths(&path)
-        .flat_map(|dir| [dir.join("tmux.rb"), dir.join("tmux_rb")])
-        .find(|candidate| candidate.is_file())
+    crate::util::find_any_on_path(&["tmux.rb", "tmux_rb"])
 }
 
 /// Compile ~/.config/pmux/tmux.conf.rb into tmux.conf. Ok(false) when there
