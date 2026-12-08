@@ -47,7 +47,18 @@ impl Home {
     }
 
     fn setup(&self, args: &[&str]) -> Output {
-        let output = Command::new(env!("CARGO_BIN_EXE_pmux"))
+        let output = self.run_setup(args);
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        output
+    }
+
+    /// `pmux setup` without asserting that it succeeded.
+    fn run_setup(&self, args: &[&str]) -> Output {
+        Command::new(env!("CARGO_BIN_EXE_pmux"))
             .arg("setup")
             .args(args)
             .env_clear()
@@ -59,18 +70,44 @@ impl Home {
             )
             .env("PATH", format!("{}:/usr/bin:/bin", self.bin().display()))
             .output()
-            .unwrap();
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        output
+            .unwrap()
     }
 
     fn read(&self, name: &str) -> String {
         std::fs::read_to_string(self.path().join(name)).unwrap_or_default()
     }
+}
+
+// ai-attn and Dredge are dependencies: when one cannot be installed, setup
+// still finishes its other steps, then fails and says how to install it.
+#[test]
+fn a_dependency_that_cannot_be_installed_fails_setup() {
+    let home = Home::new();
+    std::fs::remove_file(home.bin().join("ai-attn")).unwrap();
+    let output = home.run_setup(&["--yes"]);
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(!output.status.success(), "{stdout}");
+    assert!(stderr.contains("Could not install ai-attn v"), "{stderr}");
+    assert!(
+        stderr.contains("could not install everything pmux depends on"),
+        "{stderr}"
+    );
+    assert!(stdout.contains("Install ai-attn: curl -fsSL"), "{stdout}");
+    assert!(stdout.contains("Wrapped codex."), "{stdout}");
+    assert!(home.read(".bashrc").contains("pmux"));
+    assert_ne!(home.read("downloads"), "");
+}
+
+// Opting out of a dependency is still possible, and is not a failure.
+#[test]
+fn skipping_a_dependency_succeeds_without_it() {
+    let home = Home::new();
+    std::fs::remove_file(home.bin().join("ai-attn")).unwrap();
+    let stdout = String::from_utf8(home.setup(&["--yes", "--skip", "ai-attn"]).stdout).unwrap();
+    assert!(!stdout.contains("ai-attn:"), "{stdout}");
+    assert!(!stdout.contains("Install ai-attn"), "{stdout}");
+    assert_eq!(home.read("downloads"), "");
 }
 
 #[test]

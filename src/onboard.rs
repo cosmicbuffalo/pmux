@@ -14,7 +14,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 /// A step `pmux setup --skip` can leave out. The shell integration from
-/// `pmux init` always runs.
+/// `pmux init` always runs. ai-attn and Dredge are part of pmux and installed
+/// by default; skipping them is an opt-out for the rare setup that does
+/// without agent state or session search.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
 pub(crate) enum Step {
     /// Installing or upgrading ai-attn and wiring its agent hooks.
@@ -186,6 +188,9 @@ struct Session {
     home: PathBuf,
     /// Follow-ups for the summary at the end.
     todo: Vec<String>,
+    /// Companions that could not be installed. pmux depends on them, so
+    /// setup exits with an error after finishing the other steps.
+    failed: Vec<String>,
 }
 
 impl Session {
@@ -234,6 +239,7 @@ pub(crate) fn run(opts: Options) -> Result<()> {
         interactive,
         home,
         todo: Vec::new(),
+        failed: Vec::new(),
     };
     if session.opts.dry_run {
         println!("Dry run: nothing will be changed.");
@@ -271,13 +277,19 @@ pub(crate) fn run(opts: Options) -> Result<()> {
     println!();
     if session.opts.dry_run {
         println!("Dry run complete; run without --dry-run to apply.");
-    } else if session.todo.is_empty() {
+    } else if session.todo.is_empty() && session.failed.is_empty() {
         println!("pmux is set up. `pmux doctor` checks everything.");
     } else {
         println!("Almost done. Still to do:");
-        for item in &session.todo {
+        for item in session.failed.iter().chain(&session.todo) {
             println!("  - {item}");
         }
+    }
+    if !session.failed.is_empty() {
+        bail!(
+            "setup could not install everything pmux depends on; \
+             the commands above install it by hand"
+        );
     }
     Ok(())
 }
@@ -451,7 +463,7 @@ fn run_installer(session: &mut Session, companion: &Companion, action: &str) -> 
         Ok(()) => Ok(true),
         Err(error) => {
             eprintln!("Could not {action}: {error:#}");
-            session.todo.push(format!(
+            session.failed.push(format!(
                 "Install {}: curl -fsSL {url} | {}={} {}",
                 companion.name, companion.version_env, companion.tag, companion.interpreter
             ));

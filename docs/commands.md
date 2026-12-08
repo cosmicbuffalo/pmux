@@ -173,14 +173,14 @@ subcommands.
 
 | Command | When to use it | Example |
 | --- | --- | --- |
-| `setup` | Set up everything in one go: the shell integration from `init`, ai-attn (installed and wired into your agents) and Dredge, wrappers for the agent CLIs on your `PATH`, and the integration in your tmux config. Safe to rerun; it only does what is missing. `--yes` accepts every default, `--dry-run` shows the plan, `--skip ai-attn,dredge,wrap,tmux` leaves steps out, and `--rc-file FILE` keeps the shell block in FILE (see [Wrappers](#wrappers)). | `pmux setup --yes` |
+| `setup` | Set up everything in one go: the shell integration from `init`, ai-attn (installed and wired into your agents) and Dredge, wrappers for the agent CLIs on your `PATH`, and the integration in your tmux config. Safe to rerun; it only does what is missing. `--yes` accepts every default, `--dry-run` shows the plan, `--skip wrap,tmux` leaves those steps out (`--skip ai-attn,dredge` opts out of pmux's dependencies), and `--rc-file FILE` keeps the shell block in FILE (see [Wrappers](#wrappers)). | `pmux setup --yes` |
 | `init` | Install shell completions and wrapper sourcing. Add `--autostart` to install reboot restoration too. The first run at a terminal asks for a row preset; `--preset NAME` answers in advance. `--rc-file FILE` keeps the shell block in FILE (see [Wrappers](#wrappers)). | `pmux init --autostart` |
 | `preset` | List the row presets (`*` marks yours), or switch the sidebar and picker to one. See [Customizing the sidebar and picker](sidebar-customization.md#presets). | `pmux preset compact` |
 | `wrap` (`w`) | Make an ordinary command automatically launch through pmux in Bash or Zsh. | `pmux wrap codex` |
 | `wraps` / `unwrap` | List wrapped commands or remove a wrapper. | `pmux unwrap codex` |
 | `snapshot` | Force a fresh capture of live sessions before a planned reboot. | `pmux snapshot` |
 | `restore` | Recreate sessions from the most recent snapshot and resume supported agents when possible. | `pmux restore` |
-| `doctor` | Check the restore setup, the optional `ai-attn` relay and tmux host-pane mappings, or (`doctor tmux`) both tmux servers for mix-ups. | `pmux doctor tmux` |
+| `doctor` | Check the restore setup, the `ai-attn` relay and tmux host-pane mappings, or (`doctor tmux`) both tmux servers for mix-ups. | `pmux doctor tmux` |
 | `host-socket` | Inside a pmux process, print the socket of your tmux showing it, to target your tmux rather than pmux's server. | `tmux -S "$(pmux host-socket)" source-file ~/.tmux.conf` |
 | `prompt` | Ask in pmux's floating prompt, then run a command with the answer; for your own tmux bindings. See [Floating prompts](customization.md#floating-prompts). | `pmux prompt --title "New branch" -- git switch -c` |
 | `equalize-panes` | Even out the panes of a window in your tmux while keeping the pmux sidebar's width; bind it in place of `select-layout`. See [the equalize key](tmux-integration.md#sidebar-options-and-the-equalize-key). | `pmux equalize-panes "#{pane_id}" --socket "#{socket_path}"` |

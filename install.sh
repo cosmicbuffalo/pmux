@@ -10,7 +10,7 @@
 #                             and tmux config and installs ai-attn and Dredge
 #                             (PMUX_SKIP_INIT=1 is the old name and still works)
 #   PMUX_SETUP_ARGS           extra arguments for `pmux setup`, such as
-#                             "--yes" or "--skip dredge"
+#                             "--yes" or "--skip wrap"
 #   PMUX_SKIP_TMUX_CHECK=1    install even if tmux is missing or not recognized
 #   PMUX_VERIFY_ATTESTATION   auto (default): verify GitHub build provenance when
 #                             an authenticated `gh` is available; 1: require it;
@@ -219,8 +219,7 @@ main() {
     echo "pmux to your tmux. Set PMUX_SKIP_SETUP=1 to skip it; rerun it any time"
     echo "with 'pmux setup'."
     # Under `curl | sh` this script is stdin, so give setup the terminal for
-    # its questions when there is one. Setup also reloads a running pmux
-    # server, which keeps the old binary's config until then.
+    # its questions when there is one.
     setup=setup
     # Releases before `pmux setup` (PMUX_VERSION=v0.1.0) only have init.
     if ! "$BIN_DIR/pmux" setup --help >/dev/null 2>&1; then
@@ -234,10 +233,11 @@ main() {
       "$BIN_DIR/pmux" "$setup" ${PMUX_SETUP_ARGS:-} ||
         echo "pmux setup did not finish; rerun 'pmux setup'." >&2
     fi
-    if [ "$setup" = init ]; then
-      "$BIN_DIR/pmux" restart ||
-        echo "Could not reload the running pmux server; run 'pmux restart'." >&2
-    fi
+    # A running pmux server keeps the old binary's config until it reloads.
+    # Setup reloads it when it finishes, but not when it stops early (or with
+    # --dry-run), and init never does; the reload keeps every process running.
+    "$BIN_DIR/pmux" restart ||
+      echo "Could not reload the running pmux server; run 'pmux restart'." >&2
   fi
 
   echo "pmux installed to $BIN_DIR/pmux"

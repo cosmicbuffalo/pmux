@@ -10,8 +10,11 @@
   their installers put there, never replacing a newer one or one installed
   another way), wires ai-attn into every installed agent, wraps the agent
   CLIs on your `PATH`, and adds the integration to your tmux config. It is
-  safe to rerun; `--yes`, `--dry-run`, and `--skip` control it. ai-attn and
-  Dredge are no longer optional add-ons to install yourself.
+  safe to rerun; `--yes`, `--dry-run`, and `--skip` control it.
+- ai-attn and Dredge are dependencies of pmux rather than optional add-ons:
+  `pmux setup`, and so the installer, always installs them, and setup exits
+  with an error if either cannot be installed. `--skip ai-attn` and
+  `--skip dredge` remain as an opt-out.
 - pmux recognizes GitHub Copilot CLI (`copilot`), Grok Build (`grok`),
   Antigravity CLI (`agy`) and Oh My Pi (`omp`) as agents: `pmux setup` offers
   to wrap them, the sidebar tags them, and `restore`, `respawn` and `resume`
@@ -21,7 +24,8 @@
   status (`osc7501 = true` in its config) for terminals and tmux builds that
   show it.
 - The installer's `PMUX_SKIP_SETUP=1` replaces `PMUX_SKIP_INIT=1` (still
-  accepted), and `PMUX_SETUP_ARGS` passes options to `pmux setup`.
+  accepted), and `PMUX_SETUP_ARGS` passes options to `pmux setup`. It
+  reloads a running pmux server after setup even when setup stops early.
 - `pmux init --rc-file FILE` and `pmux setup --rc-file FILE` keep the shell
   block in a file of its own, such as `~/.zshrc.d/pmux` when `~/.zshrc` is a
   shared team file. The choice is saved as `rc_file` under `[shell]` in

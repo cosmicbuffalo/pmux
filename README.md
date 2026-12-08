@@ -20,7 +20,7 @@ listing every process and what each agent is doing.
 - [First-time setup](#first-time-setup)
 - [Typical usage](#typical-usage)
 - [The pmux sidebar](#the-pmux-sidebar)
-- [What setup installs](#what-setup-installs)
+- [Dependencies](#dependencies)
 - [Documentation](#documentation)
 - [Development](#development)
 - [License](#license)
@@ -33,7 +33,8 @@ listing every process and what each agent is doing.
 - `curl` or `wget`, and `sha256sum` or `shasum`, for the installer
 - Rust 1.88 or newer, only to build from source
 
-`pmux setup` installs the [companion tools](#what-setup-installs) for you.
+pmux also depends on [ai-attn and Dredge](#dependencies), which `pmux setup`
+installs for you.
 
 ## Install
 
@@ -55,7 +56,7 @@ curl -fsSL https://raw.githubusercontent.com/cosmicbuffalo/pmux/main/install.sh 
 - Runs [`pmux setup`](#first-time-setup), which sets up your shell,
   installs ai-attn and Dredge, and offers to wrap your agents and connect
   your tmux. `PMUX_SKIP_SETUP=1` skips it, and
-  `PMUX_SETUP_ARGS="--yes"` (or `"--skip dredge"`, and so on) passes it
+  `PMUX_SETUP_ARGS="--yes"` (or `"--skip wrap"`, and so on) passes it
   options. The uninstaller removes pmux's block from your shell rc file.
 - Checks your tmux is 3.3a or newer. If yours is new enough but reports an
   unusual version string, `PMUX_SKIP_TMUX_CHECK=1` skips the check.
@@ -102,7 +103,7 @@ It goes through these steps:
    Codex's and Gemini's global instructions; `pmux init --no-agent-docs`
    removes it).
 2. **ai-attn**: installs the [release pmux is tested
-   with](#what-setup-installs) and wires its hooks into every agent you
+   with](#dependencies) and wires its hooks into every agent you
    have installed, so pmux knows when an agent is working, waiting, or done.
 3. **Dredge**: installs it for full-text search of past sessions.
 4. **Wrap your agents**: for each agent CLI on your `PATH` (`claude`,
@@ -116,7 +117,7 @@ It goes through these steps:
    the line to add instead, and TPM users can load pmux as a plugin: see
    [Integrating pmux with your tmux](docs/tmux-integration.md).
 
-`--skip ai-attn,dredge,wrap,tmux` leaves steps out, and `--autostart` also
+`--skip wrap,tmux` leaves those steps out, and `--autostart` also
 sets up [restoring your processes after a reboot](#after-a-reboot). Without a
 terminal (for example `curl ... | sh` in a script), setup does what needs no
 answer and lists the rest for you to finish.
@@ -162,7 +163,7 @@ These keys and the rest of pmux's tmux server are yours to change: see
 
 | Command | What it does |
 | --- | --- |
-| `pmux a` | Attach from the picker. Type to filter; with [Dredge](#what-setup-installs) it also searches past Claude Code and Codex sessions, and picking one (`↻`) resumes it. |
+| `pmux a` | Attach from the picker. Type to filter; it also searches past Claude Code and Codex sessions with [Dredge](#dependencies), and picking one (`↻`) resumes it. |
 | `pmux l` | Reattach the process this pane showed last |
 | `pmux ls` | List running processes with their command, agent state, directory, and attached clients |
 | `pmux run <cmd>` | Start a one-off process without wrapping the command |
@@ -184,8 +185,8 @@ with agent conversations resumed at their prompt, and
 
 With the tmux integration from [First-time setup](#first-time-setup),
 `prefix + Ctrl-p` toggles a sidebar listing every live pmux process
-(shells, services, and agents alike) with each agent's state when
-`ai-attn` is installed. Below them, a folded **Resumable** group lists past
+(shells, services, and agents alike) with each agent's state from
+ai-attn. Below them, a folded **Resumable** group lists past
 agent sessions. Press Tab (or double-click) on a process to jump to it, or
 to attach it in a new split; click an entry for its action menu. Its keys
 are Vim-like, and `?` lists them.
@@ -196,22 +197,25 @@ are Vim-like, and `?` lists them.
 row preset with `pmux preset`, or choose what rows show, their colors, and
 their keys: see [Customizing the sidebar and picker](docs/sidebar-customization.md).
 
-## What setup installs
+## Dependencies
 
-`pmux setup` installs these companion tools, each pinned to the release
-pmux is tested with. It never replaces a newer copy, and leaves alone a copy
-you installed some other way (such as with Cargo or Homebrew). Each
-installer checks its download's checksum.
+pmux is built on two tools of its own, and `pmux setup` (which the installer
+runs) installs both, each pinned to the release pmux is tested with. It never
+replaces a newer copy, and leaves alone a copy you installed some other way
+(such as with Cargo or Homebrew). Each installer checks its download's
+checksum, and setup exits with an error if one cannot be installed.
 
 | Tool | What it adds to pmux |
 | --- | --- |
 | [ai-attn](https://github.com/cosmicbuffalo/ai-attn) | Agent state (working, waiting, done) in the sidebar, the pmux status bar, and your tmux window tabs, plus `Ctrl-p a` to clear a signal. pmux installs its tmux companion, [tmux-ai-attn](https://github.com/cosmicbuffalo/tmux-ai-attn), for you. |
 | [Dredge](https://github.com/cosmicbuffalo/dredge) | Full-text search of past Claude Code and Codex sessions in `pmux a` and `Ctrl-p s`. |
 
-pmux still runs without them (skip either with `--skip`), but then it
-doesn't show agent state or search past sessions.
 [Integrating pmux with your tmux](docs/tmux-integration.md#check-that-it-works)
 shows how to check they work.
+
+If you really want pmux without one of them, `pmux setup --skip ai-attn`
+(or `--skip dredge`) leaves it out. pmux still runs, but without agent state
+or past-session search.
 
 ## Documentation
 

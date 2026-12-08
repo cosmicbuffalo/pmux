@@ -3,8 +3,8 @@
 `prefix + Ctrl-p` toggles the sidebar in any tmux window once pmux is
 [connected to your tmux](tmux-integration.md). It is a full-height pane on
 the **left** by default, and lists every live pmux process—shells, services,
-REPLs, and agents alike. Agent state is optional enrichment from the most recent
-matching ai-attn signal; an agent with no signal is shown as idle.
+REPLs, and agents alike. Agent state comes from the most recent matching
+ai-attn signal; an agent with no signal is shown as idle.
 
 The sidebar reads the same `pmux events` JSON Lines feed available to
 other local clients. By default it opens without taking focus,
