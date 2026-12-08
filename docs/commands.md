@@ -191,11 +191,12 @@ subcommands.
   first. An empty query shows only live processes, and the built-in fuzzy
   search always works without another tool.
 - When `dredge` is on `PATH`, pmux refreshes its local index in the background.
-  Typing then searches the full text of Claude Code and Codex history alongside
-  live process names, commands, directories, and titles. Rows marked `↻` are
-  past sessions; selecting one resumes it in a new pmux process. A missing
-  Dredge installation leaves the normal picker unchanged; a Dredge failure
-  shows a short status in the prompt and falls back to live-process search.
+  Typing then searches the full text of Claude Code, Codex and Cortex Code
+  history alongside live process names, commands, directories, and titles.
+  Rows marked `↻` are past sessions; selecting one resumes it in a new pmux
+  process. A missing Dredge installation leaves the normal picker unchanged; a
+  Dredge failure shows a short status in the prompt and falls back to
+  live-process search.
 - Type to filter; `↑`/`↓` (or `Ctrl-p`/`Ctrl-n`) move the selection, `Enter`
   attaches or resumes, `Ctrl-a` cycles the filter (below), and `Esc` closes.
   `[picker.keys]` in `~/.config/pmux/config.toml` rebinds them; see

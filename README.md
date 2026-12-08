@@ -163,7 +163,7 @@ These keys and the rest of pmux's tmux server are yours to change: see
 
 | Command | What it does |
 | --- | --- |
-| `pmux a` | Attach from the picker. Type to filter; it also searches past Claude Code and Codex sessions with [Dredge](#dependencies), and picking one (`↻`) resumes it. |
+| `pmux a` | Attach from the picker. Type to filter; it also searches past Claude Code, Codex and Cortex Code sessions with [Dredge](#dependencies), and picking one (`↻`) resumes it. |
 | `pmux l` | Reattach the process this pane showed last |
 | `pmux ls` | List running processes with their command, agent state, directory, and attached clients |
 | `pmux run <cmd>` | Start a one-off process without wrapping the command |
@@ -208,7 +208,7 @@ checksum, and setup exits with an error if one cannot be installed.
 | Tool | What it adds to pmux |
 | --- | --- |
 | [ai-attn](https://github.com/cosmicbuffalo/ai-attn) | Agent state (working, waiting, done) in the sidebar, the pmux status bar, and your tmux window tabs, plus `Ctrl-p a` to clear a signal. pmux installs its tmux companion, [tmux-ai-attn](https://github.com/cosmicbuffalo/tmux-ai-attn), for you. |
-| [Dredge](https://github.com/cosmicbuffalo/dredge) | Full-text search of past Claude Code and Codex sessions in `pmux a` and `Ctrl-p s`. |
+| [Dredge](https://github.com/cosmicbuffalo/dredge) | Full-text search of past Claude Code, Codex and Cortex Code sessions in `pmux a` and `Ctrl-p s`. |
 
 [Integrating pmux with your tmux](docs/tmux-integration.md#check-that-it-works)
 shows how to check they work.

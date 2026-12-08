@@ -77,8 +77,8 @@ const AI_ATTN: Companion = Companion {
 
 const DREDGE: Companion = Companion {
     name: "dredge",
-    tag: "v0.1.1",
-    version: (0, 1, 1),
+    tag: "v0.1.2",
+    version: (0, 1, 2),
     installer_sha256: "cd2add9046b7b23615205733814f8c55917f1071c12fa680764f0d6b6ee68c77",
     interpreter: "sh",
     version_env: "DREDGE_VERSION",

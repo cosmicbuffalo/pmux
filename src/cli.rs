@@ -1045,7 +1045,7 @@ fn build_help_text(binary: &str) -> String {
                 ("events", "Stream JSON Lines state snapshots as they change"),
                 (
                     "history",
-                    "Past Claude Code and Codex sessions (`resume <id>` reopens one)",
+                    "Past Claude Code, Codex and Cortex Code sessions (`resume <id>` reopens one)",
                 ),
                 (
                     "activity <name>",

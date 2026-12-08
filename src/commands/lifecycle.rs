@@ -221,7 +221,8 @@ pub fn spawn(
     spawn_named(command, args, &session, cwd, parent, None)
 }
 
-/// List past agent sessions from Claude Code and Codex history, newest first.
+/// List past agent sessions from Claude Code, Codex and Cortex Code history,
+/// newest first.
 /// Sessions running right now (in pmux or elsewhere) are excluded unless
 /// `query.include_live` is set.
 pub fn history(query: &HistoryQuery) -> Result<Vec<HistoryEntry>> {
