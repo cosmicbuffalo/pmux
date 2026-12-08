@@ -13,6 +13,8 @@ use std::io::{self, BufRead, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use crate::util::{find_on_path, is_executable};
+
 /// A step `pmux setup --skip` can leave out. The shell integration from
 /// `pmux init` always runs. ai-attn and Dredge are part of pmux and installed
 /// by default; skipping them is an opt-out for the rare setup that does
@@ -159,20 +161,6 @@ fn parse_version(text: &str) -> Option<Version> {
                 .collect();
             Some((major, minor, patch.parse().ok()?))
         })
-}
-
-fn is_executable(path: &Path) -> bool {
-    use std::os::unix::fs::PermissionsExt;
-    fs::metadata(path).is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
-}
-
-/// The first executable `name` on PATH.
-fn find_on_path(name: &str) -> Option<PathBuf> {
-    env::var_os("PATH").and_then(|path| {
-        env::split_paths(&path)
-            .map(|dir| dir.join(name))
-            .find(|candidate| is_executable(candidate))
-    })
 }
 
 fn same_file(a: &Path, b: &Path) -> bool {
