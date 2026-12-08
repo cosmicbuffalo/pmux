@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.2 — 2026-12-08
+
+### Fixes
+
+- `pmux setup` installs Dredge v0.1.2, which indexes Cortex Code conversations,
+  so typing in `pmux a` and `Ctrl-p s` finds them as well as Claude Code and
+  Codex sessions. It also fixes security advisories in Dredge's serde_json and
+  zstd dependencies.
+
 ## 0.2.1 — 2026-12-08
 
 ### Fixes
