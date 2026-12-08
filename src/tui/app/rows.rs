@@ -619,8 +619,13 @@ impl SidebarApp {
     pub(in crate::tui) fn history_fetch_due(&self, names: &[String], now: Instant) -> bool {
         // An agent still without a title keeps the periodic reload going
         // while this window is hidden, so the title appears once it exists.
+        // Only agents the catalog reads can ever get one from it.
         let missing_title = self.processes.iter().enumerate().any(|(index, process)| {
-            process.process.agent.is_some()
+            process
+                .process
+                .agent
+                .as_ref()
+                .is_some_and(|agent| crate::history::catalogs(&agent.kind))
                 && crate::display_session_name(&process.process.name).is_none()
                 && self.agent_title(index).is_none()
         });
@@ -1154,6 +1159,25 @@ mod tests {
         live.title = Some("Renamed conversation".to_string());
         app.set_history(vec![live]);
         assert_eq!(app.agent_title(0), Some("Renamed conversation"));
+    }
+
+    // The catalog reads only Claude, Codex and Cortex transcripts, so a Pi
+    // process never gets a title from it and must not keep a hidden sidebar
+    // rescanning history.
+    #[test]
+    fn an_agent_the_catalog_never_titles_does_not_keep_reloading_it() {
+        let mut app = resumable_app(Vec::new());
+        let mut pi = agent("1774574118-qz0tmz4y", "%9", 1, "working", 1);
+        pi.process.agent.as_mut().unwrap().kind = "pi".to_string();
+        app.processes = vec![pi];
+        let names = vec![app.processes[0].process.name.clone()];
+        app.history_process_names = names.clone();
+        app.window_active = false;
+        let now = Instant::now();
+        app.history_loaded_at = Some(now - HISTORY_REFRESH_INTERVAL);
+        assert!(!app.history_fetch_due(&names, now));
+        app.window_active = true;
+        assert!(app.history_fetch_due(&names, now));
     }
 
     #[test]

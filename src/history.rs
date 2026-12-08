@@ -124,6 +124,12 @@ pub struct HistoryQuery {
     pub limit: Option<usize>,
 }
 
+/// Whether the catalog reads this agent's transcripts, so a process of that
+/// kind can get its conversation title from it.
+pub(crate) fn catalogs(agent: &str) -> bool {
+    matches!(agent, "claude" | "codex" | "cortex")
+}
+
 /// Root directories of the agents' session stores. Missing roots are fine:
 /// an agent that was never run simply contributes nothing.
 #[derive(Debug, Clone)]
