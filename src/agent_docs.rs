@@ -40,6 +40,10 @@ pub enum AgentDocsChoice {
     Remove,
     /// Follow the remembered answer, asking once at a terminal.
     Ask,
+    /// Follow the remembered answer; with none, install and remember yes
+    /// without asking (`pmux setup --yes`). Unlike [`Self::Install`], an
+    /// earlier no stands.
+    AcceptDefault,
 }
 
 /// One file pmux changed (or would have, but left alone).
@@ -268,8 +272,13 @@ pub fn apply(choice: AgentDocsChoice) -> Result<Vec<AgentDocsChange>> {
                 None => return Ok(Vec::new()),
             },
         },
+        AgentDocsChoice::AcceptDefault => remembered().unwrap_or(true),
     };
-    if choice != AgentDocsChoice::Ask || remembered().is_none() {
+    let follows_memory = matches!(
+        choice,
+        AgentDocsChoice::Ask | AgentDocsChoice::AcceptDefault
+    );
+    if !follows_memory || remembered().is_none() {
         remember(install_docs)?;
     }
     if install_docs {
@@ -307,6 +316,31 @@ mod tests {
             fs::create_dir_all(dir.path().join(agent)).unwrap();
         }
         TestHome { dir, _env: env }
+    }
+
+    // `pmux setup --yes` accepts defaults; a remembered answer is not a
+    // question, so an earlier no keeps the docs out.
+    #[test]
+    fn accepting_defaults_keeps_a_remembered_answer() {
+        let mut home = home();
+        let path = home.path().to_path_buf();
+        home._env.set("HOME", &path);
+        let skill = path.join(".claude/skills/pmux/SKILL.md");
+
+        remember(false).unwrap();
+        assert!(apply(AgentDocsChoice::AcceptDefault).unwrap().is_empty());
+        assert!(!skill.exists());
+        assert_eq!(remembered(), Some(false));
+
+        remember(true).unwrap();
+        apply(AgentDocsChoice::AcceptDefault).unwrap();
+        assert!(skill.exists());
+
+        fs::remove_file(answer_path().unwrap()).unwrap();
+        fs::remove_file(&skill).unwrap();
+        apply(AgentDocsChoice::AcceptDefault).unwrap();
+        assert!(skill.exists());
+        assert_eq!(remembered(), Some(true));
     }
 
     #[test]

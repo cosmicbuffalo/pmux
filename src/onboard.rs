@@ -341,7 +341,7 @@ fn shell_step(session: &mut Session) -> Result<()> {
         None => {}
     }
     let docs = if session.opts.yes {
-        crate::agent_docs::AgentDocsChoice::Install
+        crate::agent_docs::AgentDocsChoice::AcceptDefault
     } else {
         crate::agent_docs::AgentDocsChoice::Ask
     };
