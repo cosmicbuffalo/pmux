@@ -270,7 +270,9 @@ Two cases need a one-time choice, both covered above: merging
 `#{E:@ai_attn_window_segment}` into window formats you already have, and
 picking one loader when TPM already loads tmux-ai-attn.
 
-Bindings pmux generates call `"${PMUX_BIN:-pmux}"`, and pmux sets `PMUX_BIN`
-on its server to the binary that started it, so they work wherever pmux is
-installed, even when the server inherited an old `PATH`. Your own bindings
-that call pmux can use the same form.
+pmux's bindings work wherever pmux is installed, even when a server
+inherited an old `PATH`. On pmux's server they call `"${PMUX_BIN:-pmux}"`,
+and pmux sets `PMUX_BIN` there to the binary that started it; your own
+bindings for pmux's server can use the same form. In your tmux, the
+integration sets `@pmux_bin` to the installed binary and its commands run
+`#{@pmux_bin}`.
