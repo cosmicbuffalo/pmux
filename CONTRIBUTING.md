@@ -41,7 +41,9 @@ shellcheck -e SC1091 -s bash templates/shell-integration.sh.in
 pmux's tmux configs are written in [tmux.rb](https://github.com/cosmicbuffalo/tmux.rb)
 in `tmux/pmux.rb`; the files in `templates/` with a `.conf` extension are its
 compiled output (except `shell-integration.sh.in` and the shell scripts, which
-are hand-written). Edit `tmux/pmux.rb`, then regenerate and commit both:
+are hand-written). That includes `templates/tmux-init.conf`, which
+`pmux tmux-init` prints with the binary filled in. Edit `tmux/pmux.rb`, then
+regenerate and commit both:
 
 ```sh
 make templates                   # needs the tmux gem, or TMUX_RB=/path/to/tmux_rb
