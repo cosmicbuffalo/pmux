@@ -11,7 +11,7 @@
 //! (see the sidebar's fetch path); it never touches tmux or the render loop.
 
 use crate::agents::{Agent, locate_transcript};
-use crate::state::{read_session_activity_source, read_session_agent_identity};
+use crate::state::{read_activity_source_for_generation, read_live_session_agent_identity};
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::{BufRead, BufReader, Seek, SeekFrom};
@@ -139,14 +139,19 @@ pub enum DrawerState {
 /// and the sidebar asks again every few seconds, so parses are cached per file
 /// and continue from where the last one stopped (see [`parse_transcript_cached`]).
 pub fn load_activity(process_name: &str) -> DrawerState {
+    // Both lookups below are scoped to the live session's creation epoch;
+    // read it once, since each read runs tmux and the sidebar asks often.
+    let Ok(Some(epoch)) = crate::tmux::session_created_epoch(process_name) else {
+        return DrawerState::Unavailable;
+    };
     // A registered file that is gone or unreadable (rotated, deleted) falls
     // through to the agent's own transcript rather than giving up for good.
-    if let Ok(Some(source)) = read_session_activity_source(process_name)
+    if let Ok(Some(source)) = read_activity_source_for_generation(process_name, epoch)
         && let Some(data) = parse_transcript_cached(&source.path, &source.agent)
     {
         return DrawerState::Ready(Box::new(data));
     }
-    let Ok(Some(identity)) = read_session_agent_identity(process_name) else {
+    let Ok(Some(identity)) = read_live_session_agent_identity(process_name, epoch) else {
         return DrawerState::Unavailable;
     };
     let Some(path) = locate_transcript(&identity.agent, &identity.session_id) else {
