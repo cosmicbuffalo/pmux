@@ -1,9 +1,10 @@
-//! Optional Dredge-backed full-text search for the attach picker.
+//! Dredge-backed full-text search for the attach picker.
 //!
-//! Dredge is deliberately an external, optional dependency. This adapter owns
-//! its versioned JSON boundary and runs every command off the UI thread. A
-//! missing binary or failed/slow query never prevents the picker from using
-//! its built-in fuzzy filter over live processes.
+//! Dredge is a separate binary that `pmux setup` installs as one of pmux's
+//! dependencies. This adapter owns its versioned JSON boundary and runs every
+//! command off the UI thread. A missing binary (someone who skipped it) or a
+//! failed/slow query never prevents the picker from using its built-in fuzzy
+//! filter over live processes.
 
 use serde::Deserialize;
 use std::io;
