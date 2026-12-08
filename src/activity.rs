@@ -450,7 +450,9 @@ fn ingest_pi_line(data: &mut ActivityData, v: &serde_json::Value) {
         });
     note_time(data, t);
     if role == Some("user") {
-        if let Some(prompt) = prompt_text(message.get("content")) {
+        // Pi messages share Codex's content shape, where an attachment or
+        // injected block can come before the user's prose.
+        if let Some(prompt) = codex_message_text(message) {
             data.prompts = data.prompts.saturating_add(1);
             note_prompt(data, prompt);
         }
@@ -465,6 +467,9 @@ fn ingest_pi_line(data: &mut ActivityData, v: &serde_json::Value) {
             .filter_map(|key| usage.get(key).and_then(|n| n.as_u64()))
             .fold(0u64, u64::saturating_add);
         data.total_in = data.total_in.saturating_add(input);
+        if input > 0 {
+            data.in_tokens.push((t.unwrap_or(0), input as f64));
+        }
         let out = usage.get("output").and_then(|n| n.as_u64()).unwrap_or(0);
         if out > 0 {
             data.total_out = data.total_out.saturating_add(out);
@@ -1391,7 +1396,18 @@ mod tests {
         assert_eq!((data.total_in, data.total_out), (150, 25));
         assert_eq!((data.added, data.deleted), (2, 1));
         assert_eq!(data.out_tokens.len(), 1);
+        assert_eq!(data.in_tokens, [(1_794_592_801, 150.0)]);
         assert_eq!(data.summary.as_deref(), Some("Review the next packet"));
+
+        // An attachment block before the prose still counts as a prompt.
+        ingest_pi_line(
+            &mut data,
+            &serde_json::json!({"type":"message","timestamp":"2026-11-13T18:00:02Z",
+            "message":{"role":"user","content":[{"type":"text","text":"<image name=\"a.png\">"},
+                                                {"type":"text","text":"What does this show?"}]}}),
+        );
+        assert_eq!(data.prompts, 2);
+        assert_eq!(data.summary.as_deref(), Some("What does this show?"));
     }
 
     #[test]
