@@ -28,6 +28,11 @@ pub fn wrap(command: &str) -> Result<WrapInstallResult> {
         );
     }
 
+    // Read the configured rc file before touching wrap.sh: an invalid
+    // config.toml would otherwise fail ensure_wrap_sourced after wrap.sh had
+    // already changed, leaving the wrap half-applied.
+    crate::config::configured_rc_file()?;
+
     let cfg_dir = pmux_config_dir()?;
     fs::create_dir_all(&cfg_dir)
         .with_context(|| format!("failed to create {}", cfg_dir.display()))?;
@@ -282,6 +287,19 @@ mod tests {
         assert!(!is_valid_shell_function_name("evil; rm -rf ~"));
         assert!(!is_valid_shell_function_name("has space"));
         assert!(!is_valid_shell_function_name("has$var"));
+    }
+
+    #[test]
+    fn wrap_with_an_invalid_config_changes_nothing() {
+        with_temp_home(|tmp| {
+            let config_dir = tmp.join(".config/pmux");
+            fs::create_dir_all(&config_dir).unwrap();
+            fs::write(config_dir.join("config.toml"), "[shell\n").unwrap();
+
+            let err = wrap("codex").unwrap_err();
+            assert!(format!("{err:#}").contains("not valid TOML"), "{err:#}");
+            assert!(!config_dir.join("wrap.sh").exists());
+        });
     }
 
     #[cfg(any(target_os = "linux", target_os = "macos"))]
