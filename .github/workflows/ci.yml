@@ -1,7 +1,11 @@
 name: ci
 
 on:
+  # Other branches are tested through their pull request, so a push to one
+  # does not run everything twice.
   push:
+    branches: [main]
+    tags: ["v*"]
   pull_request:
 
 permissions:
@@ -9,13 +13,10 @@ permissions:
 
 jobs:
   test:
-    strategy:
-      matrix:
-        # Pinned: ubuntu-24.04 ships tmux 3.4, a version with its own quirks
-        # (split -p, $ in options) that pmux must keep handling; the
-        # tmux-versions job covers 3.3a and 3.8.
-        os: [ubuntu-24.04, macos-latest]
-    runs-on: ${{ matrix.os }}
+    # Pinned: ubuntu-24.04 ships tmux 3.4, a version with its own quirks
+    # (split -p, $ in options) that pmux must keep handling; the
+    # tmux-versions job covers 3.3a and 3.8.
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -27,12 +28,8 @@ jobs:
           set -euo pipefail
           version="$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -1)"
           test "$GITHUB_REF_NAME" = "v${version}"
-      - name: Install tmux (Linux)
-        if: runner.os == 'Linux'
+      - name: Install tmux
         run: sudo apt-get update && sudo apt-get install -y tmux shellcheck
-      - name: Install tmux (macOS)
-        if: runner.os == 'macOS'
-        run: brew install tmux
       - name: Install Rust
         uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # stable branch
         with:
@@ -58,15 +55,50 @@ jobs:
         run: |
           cargo build
           python3 scripts/queue-smoke.py
-      - name: Lint shell scripts (Linux)
-        if: runner.os == 'Linux'
+      - name: Lint shell scripts
         run: |
           shellcheck install.sh uninstall.sh scripts/*.sh templates/*.sh
           shellcheck -s bash pmux.tmux
           shellcheck -e SC1091 -s bash templates/shell-integration.sh.in
-      - name: Verify crates.io package (Linux)
-        if: runner.os == 'Linux'
+      - name: Verify crates.io package
         run: cargo package
+
+  test-macos:
+    # macOS minutes bill at 10x Linux in private repositories and are free in
+    # public ones, so a private copy runs this only for release tags.
+    # Formatting, shellcheck and packaging do not depend on the platform and
+    # stay on the Linux job; clippy stays here to lint macOS-only code.
+    if: ${{ !github.event.repository.private || startsWith(github.ref, 'refs/tags/v') }}
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install tmux
+        run: brew install tmux
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@89b12181fb390509a0842a86cc55eeb8eb928c1d # stable branch
+        with:
+          toolchain: stable
+          components: clippy
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - name: Clippy
+        run: cargo clippy --all-targets --all-features -- -D warnings
+      - name: Test
+        run: cargo test --all-targets --all-features
+      - name: Test release installer
+        run: sh scripts/test-install.sh
+      - name: End-to-end lifecycle and automation API smoke test
+        run: sh scripts/test-lifecycle.sh
+      - name: End-to-end outer tmux sidebar smoke test
+        run: sh scripts/test-sidebar.sh
+      - name: End-to-end cross-restart restore smoke test
+        run: sh scripts/test-restore.sh
+      - name: End-to-end scheduled message queue smoke test
+        run: |
+          cargo build
+          python3 scripts/queue-smoke.py
 
   audit:
     runs-on: ubuntu-24.04
@@ -79,7 +111,9 @@ jobs:
         with:
           toolchain: stable
       - name: Install cargo-audit
-        run: cargo install cargo-audit --locked
+        uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
+        with:
+          tool: cargo-audit
       - name: Check dependencies against the RustSec advisory database
         run: cargo audit
 
@@ -164,7 +198,9 @@ jobs:
       - name: Cache cargo
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - name: Install cargo-llvm-cov
-        run: cargo install cargo-llvm-cov --locked
+        uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
+        with:
+          tool: cargo-llvm-cov
       - name: Generate coverage
         run: cargo llvm-cov --all-features --workspace --lcov --output-path target/lcov.info
       - name: Check coverage threshold
@@ -172,7 +208,7 @@ jobs:
 
   build-release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [test, msrv, audit, tmux-versions]
+    needs: [test, test-macos, msrv, audit, tmux-versions]
     strategy:
       matrix:
         include:
