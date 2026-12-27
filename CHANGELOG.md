@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.3 — 2026-12-27
+
+### Dependencies
+
+- Updates libc to 0.2.192, rand to 0.10.5 and serde to 1.0.230. Nothing in
+  pmux itself changes.
+
 ## 0.2.2 — 2026-12-08
 
 ### Fixes
